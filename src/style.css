@@ -478,18 +478,19 @@ td small { color: var(--muted); font-size: 11px; }
   .type-report-table.is-filtered th, .type-report-table.is-filtered td { padding: 12px 8px; }
 }
 
-.leave-stats { grid-template-columns: repeat(4,minmax(0,1fr)); }
-.leave-settings-body { padding: 0; display: grid; gap: 16px; }
 .leave-date-list { max-height: 34dvh; overflow: auto; display: grid; gap: 8px; }
 .leave-date-list p, .leave-preview p { font-size: 13px; overflow-wrap: anywhere; }
 .leave-preview { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }
 .leave-checkbox { display: flex; gap: 10px; align-items: start; font-size: 13px; }
 .leave-checkbox input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
-@media (max-width:680px) {
-  .leave-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .leave-stats .report-stat strong { font-size: 20px; }
-}
 
-.leave-summary-heading { margin-bottom: 12px; }
-.leave-summary-heading h2 { font-size: 15px; margin: 0 0 4px; }
-.leave-summary-heading p, .leave-stats .report-stat small { color: var(--muted); font-size: 11px; line-height: 1.5; }
+
+.compensation-toolbar { flex-wrap: wrap; gap: 12px; }
+.compensation-toolbar > .heading-actions { flex-wrap: wrap; }
+.leave-notice { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fd; font-size: 13px; line-height: 1.6; }
+.earning-rules-table th, .earning-rules-table td, .policy-preview-table th, .policy-preview-table td { white-space: normal; overflow-wrap: anywhere; padding: 11px 9px; }
+.earning-rules-table .heading-actions { flex-wrap: wrap; }
+.policy-preview-table { min-width: 250px; }
+@media (max-width:540px) { .compensation-toolbar > .heading-actions { width: 100%; } }
+
+.leave-load-error { padding: 12px 16px; text-align: center; }

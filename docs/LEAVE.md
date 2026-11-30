@@ -1,32 +1,39 @@
 # Compensation leave
 
-Compensation leave is earned from the **saved shift template**, not the duty name, weekday, or holiday date. An engineer’s balance is an auditable history of credits and debits. One stored unit equals half a day; the interface displays days. Unused days never expire.
+Each shift template has one earning rule: **days earned per completed duty** and **Count duties from**. For example, Weekend duty earns 1 day per completed duty, counting from 1 November 2026. Public holiday duty can earn 2 days from its own chosen date.
 
-## Initial admin setup
+## Configure an earning rule
 
-1. In **Compensation leave → Configure earning rules**, add a rate for each qualifying template. For example, Weekend duty = 1 day and Public holiday duty = 2 days. Add a Public holiday template in Shift time templates if needed. Templates without a rate earn zero. Rates must be effective on or before the duties being credited.
-2. Select **Set up automatic earning**, choose a historical earning start date, and enter days already taken by each engineer since that date. Existing manual credits remain part of the balance; avoid entering the same entitlement twice.
-3. Preview every completed duty and engineer total. Unclassified duties earn zero; classify them through Duty hours first if appropriate. Review all values and confirm activation.
+1. Open **Compensation leave → Configure earning rules**, beside **Leave applications**.
+2. Choose **Set up**, **Edit**, or **Review** beside a template. Enter the leave earned per duty and one counting date. Half days are supported; the shortcuts choose Today or Start of this month.
+3. Preview the leave changes. Review each engineer’s days to add/deduct and available leave after the change; expand duty details when needed.
+4. Confirm and save. Completed matching duties are recalculated immediately, and future duties earn automatically after they finish. There is no separate activation step or global counting date.
 
-Automatic earning remains off until activation. Activation is transactional and can run only once. Each duty uses the rate effective on its local start date. Renaming/archiving a template preserves its rule history.
+Dates may be past, today, or future. Choosing 1 November includes duties starting on or after 1 November and continues into later months. The duty’s start date uses the roster timezone; an overnight duty earns only when its end time is reached. Repeated groups earn per actual occurrence, never for their outer calendar span. Cancelled duties earn nothing.
 
-## Change rates or delete earning rules
+The saved shift template determines the rule. Renaming a template retains its identity. Adding a time template alone does not earn leave: configure its earning rule first. Templates without rules show **No earning rule**. Rules earn zero or positive amounts; debit corrections use admin manual adjustments.
 
-In **Compensation leave → Configure earning rules**, rates can start in the past, today, or the future. Use **Edit** to change an existing rule’s effective date or days earned, or enter a template/date to create or replace that rate. Select **Preview earning rule**, review each engineer’s current balance, change, resulting available balance, and projected earnings, then confirm **Apply and recalculate**.
+## Existing installations
 
-The **Automatic earning start date** is a separate cutoff. A backdated rate does not credit duties before this cutoff. To include those duties, move the automatic start earlier and select **Preview start date change**, then confirm the resulting balance changes. Previously entered manual credits and previous leave usage remain unchanged.
+Existing dated-rule history and balances are preserved during the upgrade. An existing template shows **Review existing rule**, prefilled with the current amount and counting date. Confirm through the normal preview/save flow to apply one rule consistently to that whole template, replacing its earlier dated-rule boundaries. The preview shows any resulting additions or deductions; nothing is changed just by opening the popup.
 
-Use **Delete** beside an earning rule to preview its removal. Confirm **Delete rule and recalculate** to reverse its previously issued credits immediately. This retains the rule as a deleted, zero-rate boundary from its effective date until the next dated rule: older rates do not silently resume. Other rule periods remain in effect. The deleted rule disappears from the active list but its audit records and credit reversals remain. Creating a rate again for the same template/date restores that rule’s identity and recalculates its credits.
+If old rules used a historical cutoff, the proposed counting date respects that cutoff. You can choose an earlier date in the single field to include older duties. Historical leave usage and manual adjustments are retained; the app does not guess unrecorded past leave usage. Admins can record it using a negative manual adjustment when needed.
 
-All rule/start changes recalculate completed duties atomically under the roster lock. Manual grants and approved leave deductions are retained. Removing already-spent credits can make available leave negative, preventing further spending until corrected. Stale previews must be refreshed and reviewed again. Previewing alone does not change balances.
+## Edit or remove a rule
 
-## Earning and balances
+Editing the amount or counting date recalculates all matching completed duties. For example, changing Weekend duty from 1 day to 0.5 days reduces two credited duties from 2 days to 1 day. Moving its counting date later removes credit from earlier duties.
 
-An uncancelled duty earns its configured credit after its end time. Repeated groups earn per actual occurrence. Upcoming/in-progress duties show as Projected only. The worker catches up after downtime, and opening the balance module also reconciles completed duties. Unique source records and the roster transaction lock prevent duplicate credits.
+**Remove** previews and reverses the template’s automatic credits, then stops future earning. Manual grants, approved leave deductions, and pending applications are retained. Removed policies cannot fall back to old dated rules. Setting up the same template again updates its existing policy and recalculates its credits, without duplicating them.
 
-Cancelling, moving, reassigning, restoring, or reclassifying a credited duty reverses its previous credit and applies its current entitlement. Every reversal remains in history. If already-spent credit is reversed, Available may become negative; new spending is blocked until corrected. This assumes a completed assignment was worked; no attendance integration is included.
+Every credit and reversal remains in history. Removing already-used credits can create negative availability; further spending is blocked until enough credit is available. Failed or stale previews never partially apply changes.
 
-**Compensation leave** shows Leave balance, Pending approval, Available to apply, Expected from duties, and transaction history. Available to apply = Leave balance − Pending approval. Admin/manager summary cards total all engineers; engineer cards show only their own leave. Use History on an engineer’s row to view that person’s transactions. Managers/admins can add credit with a reason. Only admins can enter negative corrections. Engineers see their own balances and requests; viewers cannot access these modules. Team membership does not restrict staff access.
+## Balances and history
+
+The page shows a simple engineer table with **Available leave**, **Awaiting approval**, and actions. There are no summary cards. Available leave can be used for new applications; awaiting approval is held for pending requests. All amounts are days, and unused days never expire.
+
+Admins/managers see all engineer balances; engineers see their own. **View history** opens the selected engineer’s transactions below the table. Managers/admins can add manual credit with a reason, and only admins can enter negative corrections. Viewers cannot access leave modules. Team membership is not an authorization boundary.
+
+The worker catches up completed duties after downtime, and opening balances also reconciles earnings. Unique source records and the roster transaction lock prevent duplicate credits. Reassigning, cancelling, restoring, or changing the saved template of a duty reconciles its automatic credit. A completed roster assignment is assumed to have been worked; attendance tracking is outside this feature.
 
 ## Applying and approving
 
@@ -42,28 +49,25 @@ Applications cannot overlap existing pending/approved leave or assigned duty. Du
 
 ## Session API
 
-All routes use `/api/app/leave`, existing session authentication, role checks, and exact-origin validation on writes. Amounts are **integer half-day units**. Engineers can only read their own data. External `/api/v1` routes are unchanged.
+All routes use `/api/app/leave`, session authentication, role checks, and exact-origin validation on writes. Amounts are integer half-day units. External `/api/v1` responses are unchanged.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /balances` | Enabled flag and engineer balance/reserved/available/projected units |
-| `GET /history/:engineerId` | Up to 500 latest ledger entries, including actor and source key |
-| `POST /adjustments` | Staff credit; admin debit. Body: `{engineerId, units, reason, operationId}` |
-| `GET /settings` | Admin configuration, active templates, rate history |
-| `POST /rules` | Legacy admin setup rate `{templateId, effectiveOn, units}`; available only before activation |
-| `POST /rules/preview` | Admin change preview: `{action: "save", ruleId?, templateId, effectiveOn, units}`, `{action: "delete", ruleId}`, or `{action: "start", startsOn}` |
-| `POST /rules/apply` | Confirm the preview: `{change: <same change object>, fingerprint}` |
-| `POST /setup-preview` | Admin preview: `{from: "YYYY-MM-DD", openingDebits: [{engineerId, units}]}` |
-| `POST /activate` | Same setup input plus the preview `fingerprint` |
+| `GET /balances` | Existing balance/reserved/available/projected fields, scoped by role; the page displays available and pending only |
+| `GET /history/:engineerId` | Up to 500 latest ledger entries |
+| `POST /adjustments` | Staff credit or admin debit: `{engineerId, units, reason, operationId}` |
+| `GET /settings` | Admin template policies: `policies` includes `templateId`, `templateName`, `configured`, `needsReview`, `startsOn`, `units`, `revision`, and archived status. Legacy `config` and `rules` remain read-only compatibility data |
+| `POST /rules/preview` | `{action: "save", templateId, startsOn: "YYYY-MM-DD", units}` or `{action: "delete", templateId}`. Returns counted duties, duty details, affected engineers, totals to add/deduct, and a fingerprint |
+| `POST /rules/apply` | `{change: <same change object>, fingerprint}`; confirms and applies the preview atomically |
 | `POST /preview` | Engineer application preview: `{from, to, halves: [{date, part: "am" or "pm"}]}` |
-| `POST /requests` | Preview input plus `{reason, fingerprint, operationId}` |
+| `POST /requests` | Application preview input plus `{reason, fingerprint, operationId}` |
 | `GET /requests` | Up to 500 latest applications, scoped by role |
 | `POST /requests/:id/action` | `{version, action: "approve", "reject", "withdraw", or "cancel", reason}` |
 
-Preview fingerprints reject stale setup or holiday calculations. Staff adjustments and submissions use client-generated UUID operation IDs to handle retries. Application transitions use optimistic versions. Repeated matching transitions do not deduct/refund twice.
+Old dated-rate payloads and the separate `/rules`, `/setup-preview`, and `/activate` write routes return 409 with instructions to refresh. No separate activation is required. Rule previews are read-only; stale previews must be refreshed and reviewed again. Half-day rates are nonnegative. Manual adjustments and submissions retain UUID operation IDs; application transitions retain optimistic versions.
 
 ## Validation and deployment
 
-Run `npm test` and `npm run build`. The default leave suite uses disposable SQLite; to verify MySQL row locking, run `LEAVE_MYSQL_TEST=1 node --test test/leave.test.js` with DB variables pointing to a **disposable empty database**. This creates fixture users/duties and must never run against production.
+Run `npm test` and `npm run build`. For MySQL row-lock checks, run `LEAVE_MYSQL_TEST=1 node --test test/leave.test.js` with DB variables pointing to a **disposable empty database**. This creates fixture data and must never run against production.
 
-Deploy API, worker, and web together after a database/configuration backup. The existing repeatable migrator creates the new leave tables on existing installations; it does not credit duties or activate earning. Verify the migration exits 0, `/api/health`, the new pages, and disabled setup state before administering rates/initialization.
+Back up the database and configuration, then deploy API, worker, and web together. The repeatable migrator adds `leave_earning_policies` without populating it or changing balances. Existing dated rules remain available for compatibility calculations until each template is confirmed. Verify migration exit 0, `/api/health`, and preserved balances. Older API/worker images do not understand single-template policies; after policy confirmation, use a forward fix or review accounting compatibility before reverting application images.

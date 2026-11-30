@@ -77,7 +77,7 @@ Under **App settings → Shift time templates**, add, edit, or delete reusable t
 
 ## Compensation leave
 
-Under **Compensation leave → Configure earning rules**, admins configure days earned per completed shift template and review historical credits before activating automatic earning. Engineers can apply for full/half-day leave; managers/admins approve requests, with reservations, balance deductions, and roster conflict checks. Managers/admins can add manual credits; admin debit corrections and automatic duty reversals retain history. See [Compensation leave setup and API](docs/LEAVE.md).
+Under **Compensation leave → Configure earning rules**, admins choose days earned per completed shift template and a single counting date. Confirming the balance preview immediately enables earning for that template. Existing installations review each proposed rule before its historical coverage changes. Engineers can apply for full/half-day leave; managers/admins approve requests, with reservations, balance deductions, and roster conflict checks. Managers/admins can add manual credits; admin debit corrections and automatic duty reversals retain history. See [Compensation leave setup and API](docs/LEAVE.md).
 
 ## How scheduling works
 

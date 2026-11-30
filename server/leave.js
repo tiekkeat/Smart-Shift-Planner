@@ -45,37 +45,46 @@ export function dutyEntitlement(shift, allRules, startOn, now = Date.now(), proj
   const rule = allRules.filter(rule => rule.template_id === shift.template_id && rule.effective_on <= day).sort((a, b) => b.effective_on.localeCompare(a.effective_on))[0]
   return { units: rule && rule.deleted_at == null ? Number(rule.units) : 0, ruleId: rule?.id || null }
 }
+async function policyRows(run) {
+  return run('SELECT p.*,t.name AS template_name,t.archived_at FROM leave_earning_policies p JOIN shift_templates t ON t.id=p.template_id ORDER BY p.template_id')
+}
+async function earningContext(run) { return { config: await settings(run), rules: await rules(run), policies: await policyRows(run) } }
+export function policyEntitlement(shift, context, now = Date.now(), projected = false) {
+  const policy = context.policies.find(p => p.template_id === shift.template_id)
+  if (!policy) return context.config ? dutyEntitlement(shift, context.rules, context.config.starts_on, now, projected) : { units: 0, ruleId: null }
+  const day = DateTime.fromMillis(Number(shift.starts_at), { zone: rosterTimeZone }).toISODate()
+  const eligible = policy.active && !shift.cancelled && day >= policy.starts_on && (projected || Number(shift.ends_at) <= now)
+  return { units: eligible ? Number(policy.units) : 0, ruleId: policy.id }
+}
 export async function reconcileDuty(run, shift, actor = null, context = null) {
-  const config = context?.config || await settings(run)
-  if (!config) return
-  const allRules = context?.rules || await rules(run)
-  const desired = dutyEntitlement(shift, allRules, config.starts_on, context?.now ?? Date.now())
+  const ctx = context || await earningContext(run)
+  if (!ctx.config && !ctx.policies.length) return
+  const desired = policyEntitlement(shift, ctx, context?.now ?? Date.now())
   const [before] = await run('SELECT * FROM leave_duty_credits WHERE shift_id=?', [shift.id])
   if (!before && !desired.units) return
-  if (before && Number(before.units) === desired.units && before.engineer_id === shift.engineer_id && before.rule_id === desired.ruleId) return
+  if (before && Number(before.units) === desired.units && before.engineer_id === shift.engineer_id) {
+    if (before.rule_id !== desired.ruleId) await run('UPDATE leave_duty_credits SET rule_id=?,revision=revision+1 WHERE shift_id=?', [desired.ruleId, shift.id])
+    return
+  }
   const revision = Number(before?.revision || 0) + 1
   if (before?.units) await ledger(run, before.engineer_id, -Number(before.units), 'duty_reversal', `duty:${shift.id}:${revision}:reverse`, 'Correction to previously credited duty', actor)
-  if (desired.units) await ledger(run, shift.engineer_id, desired.units, 'duty_credit', `duty:${shift.id}:${revision}:credit`, 'Completed duty · ' + (allRules.find(rule => rule.id === desired.ruleId)?.template_name || 'Saved template'), actor)
+  if (desired.units) await ledger(run, shift.engineer_id, desired.units, 'duty_credit', `duty:${shift.id}:${revision}:credit`, 'Completed duty · ' + ([...ctx.policies, ...ctx.rules].find(rule => rule.id === desired.ruleId)?.template_name || 'Saved template'), actor)
   if (before) await run('UPDATE leave_duty_credits SET engineer_id=?,units=?,rule_id=?,revision=? WHERE shift_id=?', [shift.engineer_id, desired.units, desired.ruleId, revision, shift.id])
   else await run('INSERT INTO leave_duty_credits (shift_id,engineer_id,units,rule_id,revision) VALUES (?,?,?,?,?)', [shift.id, shift.engineer_id, desired.units, desired.ruleId, revision])
 }
 export async function syncLeave(run, actor = null, now = Date.now()) {
-  const config = await settings(run)
-  if (!config) return
-  const allRules = await rules(run)
+  const ctx = await earningContext(run)
+  if (!ctx.config && !ctx.policies.length) return
   const rows = await run('SELECT s.* FROM shifts s WHERE s.ends_at<=? OR EXISTS (SELECT 1 FROM leave_duty_credits c WHERE c.shift_id=s.id)', [now])
-  for (const shift of rows) await reconcileDuty(run, shift, actor, { config, rules: allRules, now })
+  for (const shift of rows) await reconcileDuty(run, shift, actor, { ...ctx, now })
 }
 export function accrueLeave() { return rosterWrite(run => syncLeave(run)) }
 async function balance(run, engineerId) {
   const [earned] = await run('SELECT COALESCE(SUM(units),0) AS units FROM leave_ledger WHERE engineer_id=?', [engineerId])
   const [held] = await run("SELECT COALESCE(SUM(units),0) AS units FROM leave_requests WHERE engineer_id=? AND status='pending'", [engineerId])
-  const config = await settings(run)
+  const ctx = await earningContext(run)
   let projected = 0
-  if (config) {
-    const allRules = await rules(run)
-    for (const shift of await run('SELECT * FROM shifts WHERE engineer_id=? AND cancelled=0 AND ends_at>?', [engineerId, Date.now()])) projected += dutyEntitlement(shift, allRules, config.starts_on, Date.now(), true).units
-  }
+  for (const shift of await run('SELECT * FROM shifts WHERE engineer_id=? AND cancelled=0 AND ends_at>?', [engineerId, Date.now()])) projected += policyEntitlement(shift, ctx, Date.now(), true).units
   return { balance: Number(earned.units), reserved: Number(held.units), available: Number(earned.units) - Number(held.units), projected }
 }
 export async function leaveOverview(user) {
@@ -85,7 +94,8 @@ export async function leaveOverview(user) {
     const people = await run("SELECT id,name,active,deleted_at FROM users WHERE role='engineer'" + (user.role === 'engineer' ? ' AND id=?' : '') + ' ORDER BY name', user.role === 'engineer' ? [user.id] : [])
     const result = []
     for (const person of people) result.push({ ...person, ...await balance(run, person.id) })
-    return { enabled: Boolean(await settings(run)), people: result }
+    const ctx = await earningContext(run)
+    return { enabled: ctx.policies.some(p => p.active) || Boolean(ctx.config), people: result }
   })
 }
 export async function leaveHistory(user, engineerId) {
@@ -111,8 +121,82 @@ export function adjustLeave(user, input) {
 }
 export async function leaveSettings(user) {
   role(user, ['admin'])
-  return { config: await settings(query), rules: (await rules(query)).filter(rule => rule.deleted_at == null), templates: await query('SELECT id,name FROM shift_templates WHERE archived_at IS NULL ORDER BY name') }
+  const ctx = await earningContext(query)
+  const templates = await query('SELECT id,name,archived_at FROM shift_templates ORDER BY name')
+  const policies = templates.map(t => {
+    const p = ctx.policies.find(p => p.template_id === t.id)
+    const legacy = ctx.rules.filter(r => r.template_id === t.id && r.deleted_at == null)
+    const current = legacy.find(r => r.effective_on <= today()) || legacy.at(-1)
+    const startsOn = current ? [current.effective_on, ctx.config?.starts_on || current.effective_on].sort().at(-1) : today()
+    return { templateId: t.id, templateName: t.name, archived: t.archived_at != null, configured: p ? Boolean(p.active) : Boolean(current), needsReview: !p && ctx.rules.some(r => r.template_id === t.id),
+      startsOn: p?.starts_on || startsOn, units: p ? Number(p.units) : Number(current?.units || 0), revision: p?.revision || 0 }
+  }).filter(p => !p.archived || p.configured || p.needsReview)
+  return { config: ctx.config, rules: ctx.rules.filter(r => r.deleted_at == null), templates: templates.filter(t => t.archived_at == null), policies }
 }
+const policyChange = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('save'), templateId: id, startsOn: date, units }),
+  z.object({ action: z.literal('delete'), templateId: id }),
+])
+function parsePolicyChange(input) {
+  if (input?.action === 'start' || input?.effectiveOn || input?.ruleId) throw httpError(409, 'Refresh the page. Earning rules now use one counting date per template.')
+  return parse(policyChange, input)
+}
+async function policyChangeState(run, change) {
+  const ctx = await earningContext(run), now = Date.now()
+  const [template] = await run('SELECT id,name,archived_at FROM shift_templates WHERE id=?', [change.templateId])
+  const before = ctx.policies.find(p => p.template_id === change.templateId) || null
+  const legacy = ctx.rules.filter(r => r.template_id === change.templateId)
+  if (!template || (template.archived_at != null && !before && !legacy.length)) throw httpError(400, 'Choose an available shift template.')
+  if (change.action === 'delete' && (before ? !before.active : !legacy.length)) throw httpError(404, 'This template has no earning rule to remove.')
+  const candidate = legacy.find(r => r.deleted_at == null && r.effective_on <= today()) || legacy.filter(r => r.deleted_at == null).at(-1)
+  const legacyStart = candidate ? [candidate.effective_on, ctx.config?.starts_on || candidate.effective_on].sort().at(-1) : today()
+  const after = { id: before?.id || 'new-policy', template_id: template.id, template_name: template.name,
+    starts_on: change.action === 'save' ? change.startsOn : before?.starts_on || legacyStart,
+    units: change.action === 'save' ? change.units : Number(before?.units || candidate?.units || 0), active: change.action === 'save', revision: Number(before?.revision || 0) + 1 }
+  const next = { ...ctx, policies: [...ctx.policies.filter(p => p.template_id !== template.id), after] }
+  const shifts = await run('SELECT s.*,u.name AS engineer_name FROM shifts s JOIN users u ON u.id=s.engineer_id ORDER BY s.id')
+  const credits = await run('SELECT * FROM leave_duty_credits ORDER BY shift_id')
+  const people = await run('SELECT id,name FROM users ORDER BY id')
+  const totals = await run('SELECT engineer_id,SUM(units) AS units FROM leave_ledger GROUP BY engineer_id ORDER BY engineer_id')
+  const held = await run("SELECT engineer_id,SUM(units) AS units FROM leave_requests WHERE status='pending' GROUP BY engineer_id ORDER BY engineer_id")
+  const delta = new Map(), add = (key, amount) => delta.set(key, (delta.get(key) || 0) + amount)
+  for (const c of credits) add(c.engineer_id, -Number(c.units))
+  for (const s of shifts) add(s.engineer_id, policyEntitlement(s, next, now).units)
+  const affected = people.map(p => {
+    const balance = Number(totals.find(t => t.engineer_id === p.id)?.units || 0), reserved = Number(held.find(t => t.engineer_id === p.id)?.units || 0)
+    const change = delta.get(p.id) || 0
+    return { engineerId: p.id, name: p.name, delta: change, availableBefore: balance - reserved, availableAfter: balance + change - reserved }
+  }).filter(p => p.delta !== 0)
+  const duties = shifts.filter(s => s.template_id === template.id && !s.cancelled && Number(s.ends_at) <= now).map(s => {
+    const current = credits.find(c => c.shift_id === s.id), desired = policyEntitlement(s, next, now).units
+    return { shiftId: s.id, engineerId: s.engineer_id, name: s.engineer_name, start: Number(s.starts_at), end: Number(s.ends_at), beforeUnits: Number(current?.units || 0), units: desired, counted: after.active && DateTime.fromMillis(Number(s.starts_at), { zone: rosterTimeZone }).toISODate() >= after.starts_on }
+  }).filter(d => d.beforeUnits || d.units || d.counted)
+  const countedDuties = shifts.filter(s => s.template_id === template.id && !s.cancelled && Number(s.ends_at) <= now && after.active && DateTime.fromMillis(Number(s.starts_at), { zone: rosterTimeZone }).toISODate() >= after.starts_on).length
+  const snapshot = { change, ctx, credits, people, totals, held, shifts: shifts.map(s => ({ ...s, completed: Number(s.ends_at) <= now })) }
+  return { before, after, now, preview: { change, templateName: template.name, needsReview: !before && legacy.length > 0, startsOn: after.starts_on, units: Number(after.units), countedDuties, duties, affected,
+    addedUnits: affected.reduce((n, p) => n + Math.max(0, p.delta), 0), deductedUnits: affected.reduce((n, p) => n + Math.max(0, -p.delta), 0), fingerprint: digest(snapshot) }, legacyIds: legacy.map(r => r.id) }
+}
+export function previewEarningPolicy(user, input) {
+  role(user, ['admin']); const change = parsePolicyChange(input)
+  return rosterWrite(async run => (await policyChangeState(run, change)).preview)
+}
+export function applyEarningPolicy(user, input) {
+  role(user, ['admin'])
+  const change = parsePolicyChange(input?.change), token = parse(fingerprint, input?.fingerprint)
+  return rosterWrite(async run => {
+    const state = await policyChangeState(run, change), { before, after, preview } = state
+    if (preview.fingerprint !== token) throw httpError(409, 'Duties, rules, or balances changed. Refresh and review the preview again.')
+    const policyId = before?.id || randomUUID(), updatedAt = Date.now()
+    if (before) await run('UPDATE leave_earning_policies SET starts_on=?,units=?,active=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=?', [after.starts_on, after.units, after.active, user.id, updatedAt, policyId])
+    else await run('INSERT INTO leave_earning_policies (id,template_id,starts_on,units,active,revision,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?)', [policyId, after.template_id, after.starts_on, after.units, after.active, after.revision, user.id, updatedAt])
+    await syncLeave(run, user, state.now)
+    await log(run, user, change.action === 'delete' ? 'leave.policy_removed' : 'leave.policy_saved', policyId, { before, after: { ...after, id: policyId, updated_by: user.id, updated_at: updatedAt }, supersededLegacyRules: state.legacyIds, affected: preview.affected })
+    return { policyId, affected: preview.affected, addedUnits: preview.addedUnits, deductedUnits: preview.deductedUnits }
+  })
+}
+
+// Legacy helpers remain for existing installations and regression coverage.
+// Public configuration writes use the single-template policy endpoints above.
 export function saveLeaveRule(user, input) {
   role(user, ['admin'])
   const fields = parse(z.object({ templateId: id, effectiveOn: date, units }), input)
@@ -370,11 +454,10 @@ export function registerLeave(app, authenticated) {
   app.get('/api/app/leave/history/:id', allowed((user, req) => leaveHistory(user, parse(id, req.params.id))))
   app.post('/api/app/leave/adjustments', allowed((user, req) => adjustLeave(user, req.body)))
   app.get('/api/app/leave/settings', allowed(user => leaveSettings(user)))
-  app.post('/api/app/leave/rules/preview', allowed((user, req) => previewRuleChange(user, req.body)))
-  app.post('/api/app/leave/rules/apply', allowed((user, req) => applyRuleChange(user, req.body)))
-  app.post('/api/app/leave/rules', allowed((user, req) => saveLeaveRule(user, req.body)))
-  app.post('/api/app/leave/setup-preview', allowed((user, req) => previewLeaveSetup(user, req.body)))
-  app.post('/api/app/leave/activate', allowed((user, req) => activateLeave(user, req.body)))
+  app.post('/api/app/leave/rules/preview', allowed((user, req) => previewEarningPolicy(user, req.body)))
+  app.post('/api/app/leave/rules/apply', allowed((user, req) => applyEarningPolicy(user, req.body)))
+  const retired = allowed(user => { role(user, ['admin']); throw httpError(409, 'Refresh the page and configure one earning rule per template. Separate activation is no longer needed.') })
+  for (const path of ['rules', 'setup-preview', 'activate']) app.post('/api/app/leave/' + path, retired)
   app.post('/api/app/leave/preview', allowed((user, req) => previewLeave(user, req.body)))
   app.post('/api/app/leave/requests', allowed((user, req) => submitLeave(user, req.body)))
   app.get('/api/app/leave/requests', allowed(user => listLeave(user)))

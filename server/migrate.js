@@ -5,6 +5,8 @@ import { passwordHash } from './security.js'
 
 try {
   const sql = await readFile(new URL('./schema.sql', import.meta.url), 'utf8')
+  // New single-template earning policies stay empty until an admin confirms a preview.
+  // Existing dated rules and balances continue unchanged during migration.
   for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
     await query(statement)
   }

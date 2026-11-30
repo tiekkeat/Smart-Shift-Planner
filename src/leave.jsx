@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DateTime } from 'luxon'
 import { api, dateLabel } from './lib.js'
 import { Button, Empty, Field, Loading, Modal, Status, useAction, useResource } from './ui.jsx'
@@ -11,8 +11,9 @@ function newOperationId() {
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
+const amount = units => `${days(units)} ${Math.abs(Number(units)) === 2 ? 'day' : 'days'}`
 const localToday = timezone => DateTime.now().setZone(timezone).toISODate()
-const labels = { duty_credit: 'Duty earned', duty_reversal: 'Duty correction', manual: 'Manual adjustment', opening_usage: 'Previously taken', leave_taken: 'Leave approved', leave_refund: 'Leave cancelled' }
+const labels = { duty_credit: 'Duty earned', duty_reversal: 'Earning correction', manual: 'Manual adjustment', opening_usage: 'Previously taken', leave_taken: 'Leave approved', leave_refund: 'Leave cancelled' }
 
 function AdjustmentDialog({ person, admin, onClose, onSaved }) {
   const [operationId] = useState(() => newOperationId())
@@ -30,7 +31,7 @@ function AdjustmentDialog({ person, admin, onClose, onSaved }) {
 function History({ person, timezone }) {
   const resource = useResource(signal => api('/leave/history/' + person.id, { signal }), person.id)
   return <section className="panel schedule-settings"><div className="panel-toolbar"><h2>History · {person.name}</h2></div>
-    <Status error={resource.error} />{resource.loading ? <Loading /> : resource.data?.length ? <div className="table-wrap"><table><thead><tr><th>Date</th><th>Activity</th><th>Days</th><th>Reason</th><th>Recorded by</th></tr></thead><tbody>{resource.data.map(entry => <tr key={entry.id}><td>{dateLabel(new Date(Number(entry.created_at)).toISOString(), timezone)}</td><td>{labels[entry.kind] || entry.kind}</td><td>{entry.units > 0 ? '+' : ''}{days(entry.units)}</td><td>{entry.reason}</td><td>{entry.actor_name || 'Automatic'}</td></tr>)}</tbody></table></div> : <Empty title="No leave transactions yet" />}
+    <Status error={resource.error} />{resource.loading ? <Loading /> : resource.error ? <Button variant="secondary" onClick={resource.refresh}>Try again</Button> : resource.data?.length ? <div className="table-wrap"><table><thead><tr><th>Date</th><th>Activity</th><th>Days</th><th>Reason</th><th>Recorded by</th></tr></thead><tbody>{resource.data.map(entry => <tr key={entry.id}><td>{dateLabel(new Date(Number(entry.created_at)).toISOString(), timezone)}</td><td>{labels[entry.kind] || entry.kind}</td><td>{entry.units > 0 ? '+' : ''}{days(entry.units)}</td><td>{entry.reason}</td><td>{entry.actor_name || 'Automatic'}</td></tr>)}</tbody></table></div> : <Empty title="No leave transactions yet" />}
   </section>
 }
 
@@ -44,122 +45,91 @@ export function CompensationPage({ session }) {
   const staff = ['admin', 'manager'].includes(session.user.role)
   const people = resource.data?.people || []
   const person = people.find(p => p.id === selected) || (!staff ? people[0] : null)
-  const summary = staff ? people.reduce((sum, p) => ({ balance: sum.balance + p.balance, reserved: sum.reserved + p.reserved, available: sum.available + p.available, projected: sum.projected + p.projected }), { balance: 0, reserved: 0, available: 0, projected: 0 }) : person
+  function refresh() { resource.refresh(); setRevision(n => n + 1) }
   return <>
-    <div className="page-heading"><div><h1>Compensation leave</h1><p>Track earned leave, pending applications, and available days. Unused leave does not expire.</p></div>{session.user.role === 'admin' && <Button ref={configureButton} variant="secondary" onClick={() => setConfiguring(true)}>Configure earning rules</Button>}</div>
+    <div className="page-heading"><div><h1>Compensation leave</h1><p>See available leave and review days earned from your duties.</p></div></div>
     <Status error={resource.error} />
-    {resource.data && !resource.data.enabled && <Status success="Automatic earning is not activated. An admin must configure template rates and review the historical setup using Configure earning rules. Manual credits and leave applications are available." />}
-    {resource.loading ? <Loading /> : people.length ? <>
-      {summary && <section aria-label={staff ? 'All engineers leave summary' : 'My leave summary'}>
-        <div className="leave-summary-heading"><h2>{staff ? 'All engineers' : 'My leave summary'}</h2><p>{staff ? 'Totals across all engineers. Each engineer uses their own available leave.' : 'Your compensation leave in days.'}</p></div>
-        <div className="report-stats leave-stats">{[
-          ['Leave balance', summary.balance, 'Earned and credited days, minus approved leave.'],
-          ['Pending approval', summary.reserved, 'Days held for pending leave applications.'],
-          ['Available to apply', summary.available, 'Leave balance minus pending applications.'],
-          ['Expected from duties', summary.projected, 'Credit expected after scheduled duties finish.'],
-        ].map(([label, value, help]) => <div className="panel report-stat" key={label}><span>{label}</span><strong>{days(value)} {Math.abs(Number(value)) === 2 ? 'day' : 'days'}</strong><small>{help}</small></div>)}</div>
-      </section>}
-      <section className="panel"><div className="panel-toolbar"><h2>{staff ? 'Engineer balances' : 'My balance'}</h2><Button asChild variant="secondary"><a href="#leave">Leave applications</a></Button></div>
-        <p className="report-help">All amounts are days. Available to apply = leave balance − days pending approval. Expected credit is available only after qualifying duties finish.</p>
-        <div className="table-wrap"><table><thead><tr><th>Engineer</th><th>Leave balance</th><th>Pending approval</th><th>Available</th><th>Expected</th><th>Actions</th></tr></thead><tbody>{people.map(p => <tr key={p.id}><td>{p.name}{(!p.active || p.deleted_at) && <small className="block">Inactive / historical</small>}</td><td>{days(p.balance)}</td><td>{days(p.reserved)}</td><td>{days(p.available)}</td><td>{days(p.projected)}</td><td><div className="heading-actions"><Button size="small" variant="secondary" onClick={() => setSelected(p.id)}>History</Button>{staff && Boolean(p.active) && !p.deleted_at && <Button size="small" onClick={() => setAdjust(p)}>Add / adjust</Button>}</div></td></tr>)}</tbody></table></div>
-      </section>
-      {person && <History key={person.id + ':' + revision} person={person} timezone={session.timezone} />}
-    </> : <Empty title="No engineers" />}
-    {configuring && session.user.role === 'admin' && <LeaveSettings timezone={session.timezone} onCloseAutoFocus={event => { event.preventDefault(); configureButton.current?.focus() }} onClose={() => setConfiguring(false)} onSaved={() => { resource.refresh(); setRevision(n => n + 1) }} />}
-    {adjust && <AdjustmentDialog person={adjust} admin={session.user.role === 'admin'} onClose={() => setAdjust(null)} onSaved={() => { setAdjust(null); resource.refresh(); setRevision(n => n + 1) }} />}
+    <section className="panel">
+      <div className="panel-toolbar compensation-toolbar"><h2>{staff ? 'Engineer leave balances' : 'My leave balance'}</h2><div className="heading-actions">
+        <Button asChild variant="secondary"><a href="#leave">Leave applications</a></Button>
+        {session.user.role === 'admin' && <Button ref={configureButton} variant="secondary" onClick={() => setConfiguring(true)}>Configure earning rules</Button>}
+      </div></div>
+      <p className="report-help">Available leave can be used for new applications. Awaiting approval is held for pending requests. All amounts are days.</p>
+      {resource.loading ? <Loading /> : resource.error ? <div className="leave-load-error"><Empty title="Leave balances could not be loaded" description="Please try again." /><Button variant="secondary" onClick={resource.refresh}>Try again</Button></div> : people.length ? <div className="table-wrap"><table><thead><tr><th>Engineer</th><th>Available leave</th><th>Awaiting approval</th><th>Actions</th></tr></thead><tbody>{people.map(p => <tr key={p.id}>
+        <td>{p.name}{(!p.active || p.deleted_at) && <small className="block">Inactive / historical</small>}</td><td><strong>{days(p.available)}</strong></td><td>{days(p.reserved)}</td>
+        <td><div className="heading-actions"><Button size="small" variant="secondary" onClick={() => setSelected(p.id)}>View history</Button>{staff && Boolean(p.active) && !p.deleted_at && <Button size="small" onClick={() => setAdjust(p)}>Add / adjust leave</Button>}</div></td>
+      </tr>)}</tbody></table></div> : <Empty title="No engineer balances yet" description="Engineer leave balances will appear here once accounts are added." />}
+    </section>
+    {person && <History key={person.id + ':' + revision} person={person} timezone={session.timezone} />}
+    {configuring && session.user.role === 'admin' && <LeaveSettings timezone={session.timezone} onCloseAutoFocus={event => { event.preventDefault(); configureButton.current?.focus() }} onClose={() => setConfiguring(false)} onSaved={refresh} />}
+    {adjust && <AdjustmentDialog person={adjust} admin={session.user.role === 'admin'} onClose={() => setAdjust(null)} onSaved={() => { setAdjust(null); refresh() }} />}
   </>
 }
 
-function SetupDialog({ timezone, initialFrom, onClose, onSaved }) {
-  const people = useResource(signal => api('/leave/balances', { signal }))
-  const [from, setFrom] = useState(initialFrom || localToday(timezone))
-  const [used, setUsed] = useState({})
-  const [preview, setPreview] = useState(null)
-  const [confirmed, setConfirmed] = useState(false)
-  const [error, setError] = useState('')
-  const previewAction = useAction(p => { setPreview(p); setConfirmed(false); setError('') })
-  const action = useAction(onSaved)
-  const input = { from, openingDebits: Object.entries(used).filter(([, value]) => Number(value) > 0).map(([engineerId, value]) => ({ engineerId, units: Number(value) * 2 })) }
-  const active = (people.data?.people || []).filter(p => p.active && !p.deleted_at)
-  function invalidate() { setPreview(null); setConfirmed(false) }
-  return <Modal title="Review historical credits and activate" description="Choose when earning starts and account for leave already taken. This setup runs once." onClose={() => { if (!action.busy && !previewAction.busy) onClose() }}>
-    <div className="form-stack">
-      <Field label="Earning start date"><input type="date" value={from} max={localToday(timezone)} required onChange={e => { setFrom(e.target.value); invalidate() }} /></Field>
-      <p className="settings-help">Only completed duties on or after this date earn credit. Configure template rates effective from this date before continuing. Existing manual credits are retained.</p>
-      <Status error={people.error} />{active.map(p => <Field key={p.id} label={p.name + ' · days already taken since start date'}><input aria-label={p.name + ' previously taken days'} type="number" min="0" max="3650" step="0.5" value={used[p.id] || ''} placeholder="0" onChange={e => { setUsed({ ...used, [p.id]: e.target.value }); invalidate() }} /></Field>)}
-      <Button variant="secondary" disabled={previewAction.busy || action.busy || !from || people.loading || Boolean(people.error)} onClick={() => previewAction.run(() => api('/leave/setup-preview', { method: 'POST', body: input }))}>Preview historical credits</Button>
-      <Status error={previewAction.error || action.error || error} />
-      {preview && <>
-        <div className="table-wrap"><table><thead><tr><th>Engineer</th><th>Earned</th><th>Previously taken</th><th>Resulting balance</th></tr></thead><tbody>{(people.data?.people || []).map(p => { const credit = preview.duties.filter(d => d.engineerId === p.id).reduce((sum, d) => sum + d.units, 0); return <tr key={p.id}><td>{p.name}</td><td>{days(credit)}</td><td>{Number(used[p.id] || 0)}</td><td>{days(p.balance + credit - Number(used[p.id] || 0) * 2)}</td></tr> })}</tbody></table></div>
-        <p>{preview.duties.filter(d => !d.templateId).length} unclassified duties will earn no credit. Templates without an effective rate earn 0.</p>
-        <details><summary>Review {preview.duties.length} completed duties</summary><div className="classification-list">{preview.duties.map(d => <p key={d.id}>{d.name} · {dateLabel(new Date(d.start).toISOString(), timezone)} · {d.templateName || 'Unclassified'} · {days(d.units)} days</p>)}</div></details>
-        <label className="leave-checkbox"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I reviewed the rates, completed duties, and previously taken leave.</label>
-      </>}
-      <div className="dialog-footer"><Button variant="secondary" disabled={action.busy} onClick={onClose}>Cancel</Button><Button disabled={!preview || !confirmed || action.busy || previewAction.busy} onClick={() => action.run(() => api('/leave/activate', { method: 'POST', body: { ...input, fingerprint: preview.fingerprint } }))}>Activate automatic earning</Button></div>
-    </div>
-  </Modal>
+function policyMessage(result, removing) {
+  const parts = []
+  if (result.addedUnits) parts.push(`Added ${amount(result.addedUnits)}`)
+  if (result.deductedUnits) parts.push(`Deducted ${amount(result.deductedUnits)}`)
+  const count = result.affected.length
+  return `${removing ? 'Earning rule removed.' : 'Earning rule saved.'} ${parts.length ? parts.map((part, i) => i ? part[0].toLowerCase() + part.slice(1) : part).join(' and ') + ` across ${count} ${count === 1 ? 'engineer' : 'engineers'}.` : removing ? 'No earned leave needed to be deducted.' : 'Matching duties will earn leave after they finish.'}`
 }
 
-function RuleChangeDialog({ preview: initial, onClose, onSaved }) {
-  const [preview, setPreview] = useState(initial)
+function PolicyEditor({ policy, initialPreview, removing, timezone, onClose, onSaved }) {
+  const [draft, setDraft] = useState({ days: policy.configured || policy.revision ? String(policy.units / 2) : '', startsOn: policy.startsOn || localToday(timezone) })
+  const [preview, setPreview] = useState(initialPreview || null)
   const [confirmed, setConfirmed] = useState(false)
-  const refresh = useAction(p => { setPreview(p); setConfirmed(false) })
+  const [fresh, setFresh] = useState(true)
+  const reviewCheck = useRef(null), amountInput = useRef(null)
   const action = useAction(onSaved)
-  const deleting = preview.change.action === 'delete'
-  const start = preview.change.action === 'start'
-  return <Modal title={deleting ? 'Delete earning rule' : start ? 'Change earning start date' : 'Review earning rule'} description="Review the balance changes before applying. All credits and reversals remain in history." onClose={() => { if (!action.busy && !refresh.busy) onClose() }}>
-    <div className="form-stack">
-      <p>{start ? `Earning start: ${preview.beforeStart} → ${preview.earningStart}` : `${preview.templateName} · effective ${preview.change.effectiveOn || preview.effectiveOn || ''}`}</p>
-      {deleting && <p>This rule will earn zero days from its effective date until the next dated rule. Its credited leave will be reversed; earlier rates will not resume automatically.</p>}
-      {!preview.enabled && <p>Automatic earning is not activated yet. This changes the rule only; balances will be credited during historical setup.</p>}
-      {preview.affected.length ? <div className="table-wrap"><table><thead><tr><th>Engineer</th><th>Current balance</th><th>Change</th><th>New balance</th><th>New available</th><th>Projected</th></tr></thead><tbody>{preview.affected.map(p => <tr key={p.engineerId}><td>{p.name}</td><td>{days(p.balance)}</td><td>{p.delta > 0 ? '+' : ''}{days(p.delta)}</td><td>{days(p.resultingBalance)}</td><td>{days(p.resultingAvailable)}</td><td>{days(p.projectedBefore)} → {days(p.projectedAfter)}</td></tr>)}</tbody></table></div> : <p>No current balances or projected earnings will change.</p>}
-      {preview.affected.some(p => p.resultingAvailable < 0) && <p className="settings-help">Some available balances will become negative. Leave already taken is retained; further applications will be blocked until enough credit is available.</p>}
-      <p className="settings-help">Amounts are days. Manual credits, previous usage, and leave applications are retained. Completed duties are recalculated immediately.</p>
-      <label className="leave-checkbox"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I reviewed these balance changes.</label>
-      <Status error={action.error || refresh.error} />
-      {action.error && <Button variant="secondary" disabled={action.busy || refresh.busy} onClick={() => refresh.run(() => api('/leave/rules/preview', { method: 'POST', body: preview.change }))}>Refresh preview</Button>}
-      <div className="dialog-footer"><Button variant="secondary" disabled={action.busy || refresh.busy} onClick={onClose}>Cancel</Button><Button variant={deleting ? 'danger' : 'primary'} disabled={!confirmed || action.busy || refresh.busy} onClick={() => action.run(() => api('/leave/rules/apply', { method: 'POST', body: { change: preview.change, fingerprint: preview.fingerprint } }))}>{deleting ? 'Delete rule and recalculate' : 'Apply and recalculate'}</Button></div>
-    </div>
+  const previewAction = useAction(p => { setPreview(p); setConfirmed(false); setFresh(true) })
+  useEffect(() => { if (preview) reviewCheck.current?.focus(); else amountInput.current?.focus() }, [preview])
+  const change = { action: 'save', templateId: policy.templateId, startsOn: draft.startsOn, units: Number(draft.days) * 2 }
+  const prettyDate = date => DateTime.fromISO(date, { zone: timezone }).toFormat('d LLL yyyy')
+  const title = removing ? 'Remove earning rule' : preview ? 'Review leave changes' : `${policy.configured ? 'Edit' : 'Set up'} earning rule`
+  const busy = action.busy || previewAction.busy
+  return <Modal title={title} description={removing ? 'Review the leave that will be deducted before removing this rule.' : 'One amount and one counting date for this shift template.'} onClose={() => { if (!busy) onClose() }}>
+    {!preview ? <form className="form-stack" onSubmit={e => { e.preventDefault(); previewAction.run(() => api('/leave/rules/preview', { method: 'POST', body: change })) }}>
+      <p><strong>{policy.templateName}</strong>{policy.archived && ' (archived template)'}</p>
+      {policy.needsReview && <p className="leave-notice">Review this existing rule once to apply a single counting date consistently to this template. The preview will show any changes to earlier credits.</p>}
+      <Field label="Leave earned per completed duty" hint="Enter days. For a half day, use 0.5."><input ref={amountInput} aria-label="Leave earned per completed duty" type="number" min="0" max="3650" step="0.5" required value={draft.days} placeholder="e.g. 1" onChange={e => setDraft({ ...draft, days: e.target.value })} /></Field>
+      <Field label="Count duties from" hint="Include duties starting on this date and later. Leave is credited only after a duty finishes."><input aria-label="Count duties from" type="date" required value={draft.startsOn} onChange={e => setDraft({ ...draft, startsOn: e.target.value })} /></Field>
+      <div className="heading-actions"><Button variant="ghost" size="small" onClick={() => setDraft({ ...draft, startsOn: localToday(timezone) })}>Today</Button><Button variant="ghost" size="small" onClick={() => setDraft({ ...draft, startsOn: DateTime.now().setZone(timezone).startOf('month').toISODate() })}>Start of this month</Button></div>
+      {draft.days !== '' && draft.startsOn && <p className="leave-notice">{policy.templateName} earns <strong>{amount(Number(draft.days) * 2)}</strong> per completed duty, counting from <strong>{prettyDate(draft.startsOn)}</strong>.</p>}
+      <Status error={previewAction.error} />
+      <div className="dialog-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>Preview leave changes</Button></div>
+    </form> : <div className="form-stack">
+      <p>{removing ? <>Remove earning for <strong>{preview.templateName}</strong>. Leave earned from this template will be deducted. Manual adjustments and leave already taken stay in history.</> : <><strong>{preview.templateName}</strong> earns <strong>{amount(preview.units)}</strong> per completed duty, counting from <strong>{prettyDate(preview.startsOn)}</strong>.</>}</p>
+      {!removing && <p className="settings-help">{preview.countedDuties} completed {preview.countedDuties === 1 ? 'duty counts' : 'duties count'} from this date. New matching duties continue to earn leave after they finish.</p>}
+      {preview.affected.length ? <div className="table-wrap"><table className="policy-preview-table"><thead><tr><th>Engineer</th><th>Days to add / deduct</th><th>Available after change</th></tr></thead><tbody>{preview.affected.map(p => <tr key={p.engineerId}><td>{p.name}</td><td>{p.delta > 0 ? '+' : ''}{days(p.delta)}</td><td><strong>{days(p.availableAfter)}</strong><small className="block">Previously {days(p.availableBefore)}</small></td></tr>)}</tbody></table></div> : <p>No existing leave balances will change.</p>}
+      {preview.affected.some(p => p.availableAfter < 0) && <p className="leave-notice">Some engineers will have negative available leave. They cannot submit further applications until enough credit is available.</p>}
+      {preview.duties.length > 0 && <details><summary>View duty details ({preview.duties.length})</summary><div className="leave-date-list">{preview.duties.map(d => <p key={d.shiftId}>{d.name} · {dateLabel(new Date(d.start).toISOString(), timezone)} · {amount(d.units)} <small>(previously {amount(d.beforeUnits)})</small></p>)}</div></details>}
+      <label className="leave-checkbox"><input ref={reviewCheck} type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I have reviewed the days being added or deducted.</label>
+      <Status error={previewAction.error || (!fresh ? action.error : '')} />
+      {action.error && !fresh && <Button variant="secondary" disabled={busy} onClick={() => previewAction.run(() => api('/leave/rules/preview', { method: 'POST', body: preview.change }))}>Refresh preview</Button>}
+      <div className="dialog-footer"><Button variant="secondary" disabled={busy} onClick={() => { if (removing) onClose(); else { setPreview(null); setConfirmed(false) } }}>{removing ? 'Cancel' : 'Back'}</Button><Button variant={removing ? 'danger' : 'primary'} disabled={!confirmed || busy} onClick={() => { setFresh(false); action.run(() => api('/leave/rules/apply', { method: 'POST', body: { change: preview.change, fingerprint: preview.fingerprint } })) }}>{removing ? 'Confirm removal' : 'Confirm and save'}</Button></div>
+    </div>}
   </Modal>
 }
 
 function LeaveSettings({ timezone, onClose, onSaved, onCloseAutoFocus }) {
   const resource = useResource(signal => api('/leave/settings', { signal }))
-  const [setup, setSetup] = useState(false)
+  const [editor, setEditor] = useState(null)
   const [success, setSuccess] = useState('')
-  const [preview, setPreview] = useState(null)
-  const [editing, setEditing] = useState(null)
-  const [earningStart, setEarningStart] = useState(null)
-  const [draft, setDraft] = useState({ templateId: '', effectiveOn: localToday(timezone), days: '0' })
-  const formRef = useRef(null)
-  const action = useAction(setPreview)
-  const enabled = Boolean(resource.data?.config)
-  function requestPreview(change) { setSuccess(''); action.run(() => api('/leave/rules/preview', { method: 'POST', body: change })) }
-  function saved() { setPreview(null); setEditing(null); setEarningStart(null); resource.refresh(); onSaved(); setSuccess('Earning settings saved. Balances recalculated.') }
-  function edit(rule) { setEditing(rule); setDraft({ templateId: rule.template_id, effectiveOn: rule.effective_on, days: String(Number(rule.units) / 2) }); formRef.current?.scrollIntoView({ block: 'center' }) }
-  const earliestRule = resource.data?.rules.map(r => r.effective_on).filter(d => d <= localToday(timezone)).sort()[0]
-  return <Modal onCloseAutoFocus={onCloseAutoFocus} title="Compensation leave settings" description="Configure template rates, including past dates. Preview and confirm balance changes before applying." onClose={() => { if (!action.busy && !setup && !preview) onClose() }}><div className="form-stack">
-    <p className="settings-help">Set days earned per completed duty template. Weekend duty can earn 1 day; Public holiday duty can earn 2 days.</p>
-    {resource.data && !enabled && <Button onClick={() => setSetup(true)}>Set up automatic earning</Button>}
-    <Status error={resource.error || action.error} success={success} />
-    {resource.loading ? <Loading /> : resource.data && <>
-      {enabled ? <form className="form-stack" onSubmit={e => { e.preventDefault(); requestPreview({ action: 'start', startsOn: earningStart ?? resource.data.config.starts_on }) }}>
-        <Field label="Automatic earning start date" hint="Only duties starting on or after this date earn leave. Move it earlier to include older duties; previous manual adjustments remain unchanged."><input aria-label="Automatic earning start date" type="date" required max={localToday(timezone)} value={earningStart ?? resource.data.config.starts_on} onChange={e => setEarningStart(e.target.value)} /></Field>
-        <div><Button variant="secondary" type="submit" disabled={action.busy || !earningStart || earningStart === resource.data.config.starts_on}>Preview start date change</Button></div>
-      </form> : <p>Automatic earning is disabled until historical credits are reviewed and confirmed.</p>}
-      <p className="settings-help">Past, current, and future rule dates are allowed. Unclassified duties earn no credit; review them in <a href="#reports">Duty hours</a>. Unused leave does not expire.</p>
-      {editing && <div className="heading-actions"><strong>Editing {editing.template_name}</strong><Button size="small" variant="ghost" onClick={() => { setEditing(null); setDraft({ templateId: '', effectiveOn: localToday(timezone), days: '0' }) }}>Cancel editing</Button></div>}
-      <form ref={formRef} className="form-stack" onSubmit={event => { event.preventDefault(); requestPreview({ action: 'save', ...(editing && { ruleId: editing.id }), templateId: draft.templateId, effectiveOn: draft.effectiveOn, units: Number(draft.days) * 2 }) }}>
-        <div className="form-grid"><Field label="Earning template"><select aria-label="Earning template" required disabled={Boolean(editing)} value={draft.templateId} onChange={e => setDraft({ ...draft, templateId: e.target.value })}><option value="" disabled>Choose a shift template</option>{editing && !resource.data.templates.some(t => t.id === editing.template_id) && <option value={editing.template_id}>{editing.template_name} (archived)</option>}{resource.data.templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field><Field label="Days earned per completed duty"><input type="number" min="0" max="3650" step="0.5" required value={draft.days} onChange={e => setDraft({ ...draft, days: e.target.value })} /></Field><Field label="Effective from"><input type="date" required value={draft.effectiveOn} onChange={e => setDraft({ ...draft, effectiveOn: e.target.value })} /></Field></div>
-        {enabled && draft.effectiveOn < resource.data.config.starts_on && <p className="settings-help">This rate starts before the automatic earning start date. Move the earning start date earlier above to include those older duties.</p>}
-        <div><Button type="submit" disabled={action.busy || !draft.templateId}>Preview earning rule</Button></div>
-      </form>
-      {resource.data.rules.length ? <div className="table-wrap"><table><thead><tr><th>Template</th><th>Effective from</th><th>Days per duty</th><th>Actions</th></tr></thead><tbody>{resource.data.rules.map(r => <tr key={r.id}><td>{r.template_name}{r.archived_at != null && ' (archived)'}</td><td>{r.effective_on}</td><td>{days(r.units)}</td><td><div className="heading-actions"><Button size="small" variant="secondary" disabled={action.busy} aria-label={'Edit rule ' + r.template_name + ' from ' + r.effective_on} onClick={() => edit(r)}>Edit</Button><Button size="small" variant="danger" disabled={action.busy} aria-label={'Delete rule ' + r.template_name + ' from ' + r.effective_on} onClick={() => requestPreview({ action: 'delete', ruleId: r.id })}>Delete</Button></div></td></tr>)}</tbody></table></div> : <Empty title="No earning rules" description="Templates without a rule earn no compensation leave." />}
-    </>}
-    {preview && <RuleChangeDialog preview={preview} onClose={() => setPreview(null)} onSaved={saved} />}
-    {setup && <SetupDialog initialFrom={earliestRule} timezone={timezone} onClose={() => setSetup(false)} onSaved={() => { setSetup(false); resource.refresh(); setSuccess('Automatic earning activated. Historical credits are recorded.'); onSaved() }} />}
-    <div className="dialog-footer"><Button variant="secondary" disabled={action.busy || setup || Boolean(preview)} onClick={onClose}>Done</Button></div>
-  </div></Modal>
+  const remove = useAction(preview => setEditor({ policy: resource.data.policies.find(p => p.templateId === preview.change.templateId), preview, removing: true }))
+  function saved(result) { setSuccess(policyMessage(result, editor.removing)); setEditor(null); resource.refresh(); onSaved() }
+  return <Modal onCloseAutoFocus={onCloseAutoFocus} title="Configure earning rules" description="Choose how much leave each shift template earns and when to start counting its duties." onClose={() => { if (!editor && !remove.busy) onClose() }}>
+    <div className="form-stack">
+      <p className="settings-help">For example: Weekend duty earns 1 day per completed duty, counting from 1 November. Each template has its own amount and date.</p>
+      <Status error={resource.error || remove.error} success={success} />
+      {resource.loading ? <Loading /> : resource.error ? <Button variant="secondary" onClick={resource.refresh}>Try again</Button> : resource.data?.policies.length ? <div className="table-wrap"><table className="earning-rules-table"><thead><tr><th>Shift template</th><th>Leave per duty</th><th>Count duties from</th><th>Actions</th></tr></thead><tbody>{resource.data.policies.map(p => <tr key={p.templateId}>
+        <td><strong>{p.templateName}</strong>{p.archived && <small className="block">Archived template</small>}{p.needsReview && <small className="block">Review existing rule</small>}</td><td>{p.configured ? amount(p.units) : 'No earning rule'}</td><td>{p.configured ? DateTime.fromISO(p.startsOn, { zone: timezone }).toFormat('d LLL yyyy') : '—'}</td>
+        <td><div className="heading-actions"><Button size="small" variant="secondary" disabled={remove.busy} aria-label={(p.needsReview ? 'Review' : p.configured ? 'Edit' : 'Set up') + ' earning rule for ' + p.templateName} onClick={() => { setSuccess(''); setEditor({ policy: p, removing: false }) }}>{p.needsReview ? 'Review' : p.configured ? 'Edit' : 'Set up'}</Button>{(p.configured || p.needsReview) && <Button size="small" variant="danger" disabled={remove.busy} aria-label={'Remove earning rule for ' + p.templateName} onClick={() => remove.run(() => api('/leave/rules/preview', { method: 'POST', body: { action: 'delete', templateId: p.templateId } }))}>Remove</Button>}</div></td>
+      </tr>)}</tbody></table></div> : <Empty title="No shift templates yet" description="Create a shift template in App settings, then return here to choose the leave it earns." />}
+      <p className="settings-help">Templates without an earning rule give no leave. Manual adjustments and leave applications are recorded separately.</p>
+      <div className="dialog-footer"><Button variant="secondary" disabled={Boolean(editor) || remove.busy} onClick={onClose}>Done</Button></div>
+    </div>
+    {editor && <PolicyEditor key={editor.policy.templateId + ':' + editor.removing} policy={editor.policy} initialPreview={editor.preview} removing={editor.removing} timezone={timezone} onClose={() => { setEditor(null); resource.refresh() }} onSaved={saved} />}
+  </Modal>
 }
 
 function ApplyDialog({ timezone, onClose, onSaved }) {

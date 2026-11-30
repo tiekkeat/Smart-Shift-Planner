@@ -241,3 +241,16 @@ CREATE TABLE IF NOT EXISTS leave_intervals (
   FOREIGN KEY (request_id) REFERENCES leave_requests(id),
   INDEX (engineer_id, starts_at, ends_at)
 );
+
+CREATE TABLE IF NOT EXISTS leave_earning_policies (
+  id CHAR(36) PRIMARY KEY,
+  template_id CHAR(36) NOT NULL UNIQUE,
+  starts_on CHAR(10) NOT NULL,
+  units INT NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  revision INT NOT NULL DEFAULT 1,
+  updated_by CHAR(36) NOT NULL,
+  updated_at BIGINT NOT NULL,
+  FOREIGN KEY (template_id) REFERENCES shift_templates(id),
+  FOREIGN KEY (updated_by) REFERENCES users(id)
+);
