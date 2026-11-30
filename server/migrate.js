@@ -9,6 +9,7 @@ try {
     await query(statement)
   }
   for (const [table, column, definition] of [
+    ['leave_rules', 'deleted_at', 'BIGINT NULL'],
     ['shifts', 'template_id', 'CHAR(36) NULL'],
     ['shift_templates', 'archived_at', 'BIGINT NULL'],
     ['change_requests', 'proposed_template_id', 'CHAR(36) NULL'],

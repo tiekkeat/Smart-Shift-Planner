@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS leave_settings (
 );
 CREATE TABLE IF NOT EXISTS leave_rules (
   id CHAR(36) PRIMARY KEY,
+  deleted_at BIGINT NULL,
   template_id CHAR(36) NOT NULL,
   effective_on CHAR(10) NOT NULL,
   units INT NOT NULL,

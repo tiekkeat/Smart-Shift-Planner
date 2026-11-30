@@ -8,7 +8,17 @@ Compensation leave is earned from the **saved shift template**, not the duty nam
 2. Select **Set up automatic earning**, choose a historical earning start date, and enter days already taken by each engineer since that date. Existing manual credits remain part of the balance; avoid entering the same entitlement twice.
 3. Preview every completed duty and engineer total. Unclassified duties earn zero; classify them through Duty hours first if appropriate. Review all values and confirm activation.
 
-Automatic earning remains off until activation. Activation is transactional and can run only once. Thereafter, new rate versions must start on a future date; each duty uses the rate effective on its local start date. Existing rule versions cannot be overwritten after activation. Renaming/archiving a template preserves its rule history.
+Automatic earning remains off until activation. Activation is transactional and can run only once. Each duty uses the rate effective on its local start date. Renaming/archiving a template preserves its rule history.
+
+## Change rates or delete earning rules
+
+In **Compensation leave → Configure earning rules**, rates can start in the past, today, or the future. Use **Edit** to change an existing rule’s effective date or days earned, or enter a template/date to create or replace that rate. Select **Preview earning rule**, review each engineer’s current balance, change, resulting available balance, and projected earnings, then confirm **Apply and recalculate**.
+
+The **Automatic earning start date** is a separate cutoff. A backdated rate does not credit duties before this cutoff. To include those duties, move the automatic start earlier and select **Preview start date change**, then confirm the resulting balance changes. Previously entered manual credits and previous leave usage remain unchanged.
+
+Use **Delete** beside an earning rule to preview its removal. Confirm **Delete rule and recalculate** to reverse its previously issued credits immediately. This retains the rule as a deleted, zero-rate boundary from its effective date until the next dated rule: older rates do not silently resume. Other rule periods remain in effect. The deleted rule disappears from the active list but its audit records and credit reversals remain. Creating a rate again for the same template/date restores that rule’s identity and recalculates its credits.
+
+All rule/start changes recalculate completed duties atomically under the roster lock. Manual grants and approved leave deductions are retained. Removing already-spent credits can make available leave negative, preventing further spending until corrected. Stale previews must be refreshed and reviewed again. Previewing alone does not change balances.
 
 ## Earning and balances
 
@@ -40,7 +50,9 @@ All routes use `/api/app/leave`, existing session authentication, role checks, a
 | `GET /history/:engineerId` | Up to 500 latest ledger entries, including actor and source key |
 | `POST /adjustments` | Staff credit; admin debit. Body: `{engineerId, units, reason, operationId}` |
 | `GET /settings` | Admin configuration, active templates, rate history |
-| `POST /rules` | Admin rate: `{templateId, effectiveOn: "YYYY-MM-DD", units}` |
+| `POST /rules` | Legacy admin setup rate `{templateId, effectiveOn, units}`; available only before activation |
+| `POST /rules/preview` | Admin change preview: `{action: "save", ruleId?, templateId, effectiveOn, units}`, `{action: "delete", ruleId}`, or `{action: "start", startsOn}` |
+| `POST /rules/apply` | Confirm the preview: `{change: <same change object>, fingerprint}` |
 | `POST /setup-preview` | Admin preview: `{from: "YYYY-MM-DD", openingDebits: [{engineerId, units}]}` |
 | `POST /activate` | Same setup input plus the preview `fingerprint` |
 | `POST /preview` | Engineer application preview: `{from, to, halves: [{date, part: "am" or "pm"}]}` |

@@ -191,3 +191,5 @@ Use the actual host/port for health requests. Review logs locally and redact sen
 ### Compensation leave upgrade
 
 Deploy API, worker, and web together. The repeatable migrator creates the additive leave tables; existing roster data and template classifications are retained. Automatic compensation earning remains disabled until an admin configures rates and confirms the historical preview under Compensation leave → Configure earning rules. See [Compensation leave](LEAVE.md).
+
+The earning-rule recalculation upgrade adds `leave_rules.deleted_at` through the repeatable migrator. Deploy API, worker, and web together. Existing rules remain active, and no balances are changed by migration; confirmed rule changes subsequently recalculate credits.

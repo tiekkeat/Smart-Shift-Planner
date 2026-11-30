@@ -61,9 +61,9 @@ export function CompensationPage({ session }) {
   </>
 }
 
-function SetupDialog({ timezone, onClose, onSaved }) {
+function SetupDialog({ timezone, initialFrom, onClose, onSaved }) {
   const people = useResource(signal => api('/leave/balances', { signal }))
-  const [from, setFrom] = useState(localToday(timezone))
+  const [from, setFrom] = useState(initialFrom || localToday(timezone))
   const [used, setUsed] = useState({})
   const [preview, setPreview] = useState(null)
   const [confirmed, setConfirmed] = useState(false)
@@ -91,24 +91,66 @@ function SetupDialog({ timezone, onClose, onSaved }) {
   </Modal>
 }
 
+function RuleChangeDialog({ preview: initial, onClose, onSaved }) {
+  const [preview, setPreview] = useState(initial)
+  const [confirmed, setConfirmed] = useState(false)
+  const refresh = useAction(p => { setPreview(p); setConfirmed(false) })
+  const action = useAction(onSaved)
+  const deleting = preview.change.action === 'delete'
+  const start = preview.change.action === 'start'
+  return <Modal title={deleting ? 'Delete earning rule' : start ? 'Change earning start date' : 'Review earning rule'} description="Review the balance changes before applying. All credits and reversals remain in history." onClose={() => { if (!action.busy && !refresh.busy) onClose() }}>
+    <div className="form-stack">
+      <p>{start ? `Earning start: ${preview.beforeStart} → ${preview.earningStart}` : `${preview.templateName} · effective ${preview.change.effectiveOn || preview.effectiveOn || ''}`}</p>
+      {deleting && <p>This rule will earn zero days from its effective date until the next dated rule. Its credited leave will be reversed; earlier rates will not resume automatically.</p>}
+      {!preview.enabled && <p>Automatic earning is not activated yet. This changes the rule only; balances will be credited during historical setup.</p>}
+      {preview.affected.length ? <div className="table-wrap"><table><thead><tr><th>Engineer</th><th>Current balance</th><th>Change</th><th>New balance</th><th>New available</th><th>Projected</th></tr></thead><tbody>{preview.affected.map(p => <tr key={p.engineerId}><td>{p.name}</td><td>{days(p.balance)}</td><td>{p.delta > 0 ? '+' : ''}{days(p.delta)}</td><td>{days(p.resultingBalance)}</td><td>{days(p.resultingAvailable)}</td><td>{days(p.projectedBefore)} → {days(p.projectedAfter)}</td></tr>)}</tbody></table></div> : <p>No current balances or projected earnings will change.</p>}
+      {preview.affected.some(p => p.resultingAvailable < 0) && <p className="settings-help">Some available balances will become negative. Leave already taken is retained; further applications will be blocked until enough credit is available.</p>}
+      <p className="settings-help">Amounts are days. Manual credits, previous usage, and leave applications are retained. Completed duties are recalculated immediately.</p>
+      <label className="leave-checkbox"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I reviewed these balance changes.</label>
+      <Status error={action.error || refresh.error} />
+      {action.error && <Button variant="secondary" disabled={action.busy || refresh.busy} onClick={() => refresh.run(() => api('/leave/rules/preview', { method: 'POST', body: preview.change }))}>Refresh preview</Button>}
+      <div className="dialog-footer"><Button variant="secondary" disabled={action.busy || refresh.busy} onClick={onClose}>Cancel</Button><Button variant={deleting ? 'danger' : 'primary'} disabled={!confirmed || action.busy || refresh.busy} onClick={() => action.run(() => api('/leave/rules/apply', { method: 'POST', body: { change: preview.change, fingerprint: preview.fingerprint } }))}>{deleting ? 'Delete rule and recalculate' : 'Apply and recalculate'}</Button></div>
+    </div>
+  </Modal>
+}
+
 function LeaveSettings({ timezone, onClose, onSaved, onCloseAutoFocus }) {
   const resource = useResource(signal => api('/leave/settings', { signal }))
   const [setup, setSetup] = useState(false)
   const [success, setSuccess] = useState('')
-  const action = useAction(() => { resource.refresh(); setSuccess('Earning rule saved.'); onSaved() })
+  const [preview, setPreview] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [earningStart, setEarningStart] = useState(null)
+  const [draft, setDraft] = useState({ templateId: '', effectiveOn: localToday(timezone), days: '0' })
+  const formRef = useRef(null)
+  const action = useAction(setPreview)
   const enabled = Boolean(resource.data?.config)
-  return <Modal onCloseAutoFocus={onCloseAutoFocus} title="Compensation leave settings" description="Configure days earned per shift template and review historical credits before activation." onClose={() => { if (!action.busy && !setup) onClose() }}><div className="form-stack"><div><p className="settings-help">Set days earned for each completed duty template. Weekend duty can earn 1 day; Public holiday duty can earn 2 days.</p>{resource.data && !enabled && <Button onClick={() => setSetup(true)}>Set up automatic earning</Button>}</div>
-    <div className="leave-settings-body"><Status error={resource.error || action.error} success={success} />{resource.loading ? <Loading /> : resource.data && <>
-      <p>{enabled ? 'Automatic earning is active from ' + resource.data.config.starts_on + '. New rates must start on a future date.' : 'Automatic earning is disabled until historical credits are reviewed and confirmed.'} Unused leave does not expire. Unclassified duties earn no credit; review them in <a href="#reports">Duty hours</a>.</p>
-      <form className="form-stack" onSubmit={event => { event.preventDefault(); const f = new FormData(event.currentTarget); action.run(() => api('/leave/rules', { method: 'POST', body: { templateId: f.get('template'), effectiveOn: f.get('effective'), units: Number(f.get('days')) * 2 } })) }}>
-        <div className="form-grid"><Field label="Earning template"><select aria-label="Earning template" name="template" required defaultValue=""><option value="" disabled>Choose a shift template</option>{resource.data.templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field><Field label="Days earned per completed duty"><input name="days" type="number" min="0" max="3650" step="0.5" required defaultValue="0" /></Field><Field label="Effective from"><input name="effective" type="date" required min={enabled ? DateTime.now().setZone(timezone).plus({ days: 1 }).toISODate() : undefined} defaultValue={enabled ? DateTime.now().setZone(timezone).plus({ days: 1 }).toISODate() : localToday(timezone)} /></Field></div>
-        <div><Button type="submit" disabled={action.busy || !resource.data.templates.length}>Save earning rule</Button></div>
+  function requestPreview(change) { setSuccess(''); action.run(() => api('/leave/rules/preview', { method: 'POST', body: change })) }
+  function saved() { setPreview(null); setEditing(null); setEarningStart(null); resource.refresh(); onSaved(); setSuccess('Earning settings saved. Balances recalculated.') }
+  function edit(rule) { setEditing(rule); setDraft({ templateId: rule.template_id, effectiveOn: rule.effective_on, days: String(Number(rule.units) / 2) }); formRef.current?.scrollIntoView({ block: 'center' }) }
+  const earliestRule = resource.data?.rules.map(r => r.effective_on).filter(d => d <= localToday(timezone)).sort()[0]
+  return <Modal onCloseAutoFocus={onCloseAutoFocus} title="Compensation leave settings" description="Configure template rates, including past dates. Preview and confirm balance changes before applying." onClose={() => { if (!action.busy && !setup && !preview) onClose() }}><div className="form-stack">
+    <p className="settings-help">Set days earned per completed duty template. Weekend duty can earn 1 day; Public holiday duty can earn 2 days.</p>
+    {resource.data && !enabled && <Button onClick={() => setSetup(true)}>Set up automatic earning</Button>}
+    <Status error={resource.error || action.error} success={success} />
+    {resource.loading ? <Loading /> : resource.data && <>
+      {enabled ? <form className="form-stack" onSubmit={e => { e.preventDefault(); requestPreview({ action: 'start', startsOn: earningStart ?? resource.data.config.starts_on }) }}>
+        <Field label="Automatic earning start date" hint="Only duties starting on or after this date earn leave. Move it earlier to include older duties; previous manual adjustments remain unchanged."><input aria-label="Automatic earning start date" type="date" required max={localToday(timezone)} value={earningStart ?? resource.data.config.starts_on} onChange={e => setEarningStart(e.target.value)} /></Field>
+        <div><Button variant="secondary" type="submit" disabled={action.busy || !earningStart || earningStart === resource.data.config.starts_on}>Preview start date change</Button></div>
+      </form> : <p>Automatic earning is disabled until historical credits are reviewed and confirmed.</p>}
+      <p className="settings-help">Past, current, and future rule dates are allowed. Unclassified duties earn no credit; review them in <a href="#reports">Duty hours</a>. Unused leave does not expire.</p>
+      {editing && <div className="heading-actions"><strong>Editing {editing.template_name}</strong><Button size="small" variant="ghost" onClick={() => { setEditing(null); setDraft({ templateId: '', effectiveOn: localToday(timezone), days: '0' }) }}>Cancel editing</Button></div>}
+      <form ref={formRef} className="form-stack" onSubmit={event => { event.preventDefault(); requestPreview({ action: 'save', ...(editing && { ruleId: editing.id }), templateId: draft.templateId, effectiveOn: draft.effectiveOn, units: Number(draft.days) * 2 }) }}>
+        <div className="form-grid"><Field label="Earning template"><select aria-label="Earning template" required disabled={Boolean(editing)} value={draft.templateId} onChange={e => setDraft({ ...draft, templateId: e.target.value })}><option value="" disabled>Choose a shift template</option>{editing && !resource.data.templates.some(t => t.id === editing.template_id) && <option value={editing.template_id}>{editing.template_name} (archived)</option>}{resource.data.templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field><Field label="Days earned per completed duty"><input type="number" min="0" max="3650" step="0.5" required value={draft.days} onChange={e => setDraft({ ...draft, days: e.target.value })} /></Field><Field label="Effective from"><input type="date" required value={draft.effectiveOn} onChange={e => setDraft({ ...draft, effectiveOn: e.target.value })} /></Field></div>
+        {enabled && draft.effectiveOn < resource.data.config.starts_on && <p className="settings-help">This rate starts before the automatic earning start date. Move the earning start date earlier above to include those older duties.</p>}
+        <div><Button type="submit" disabled={action.busy || !draft.templateId}>Preview earning rule</Button></div>
       </form>
-      {resource.data.rules.length ? <div className="table-wrap"><table><thead><tr><th>Template</th><th>Effective from</th><th>Days per duty</th></tr></thead><tbody>{resource.data.rules.map(r => <tr key={r.id}><td>{r.template_name}{r.archived_at != null && ' (archived)'}</td><td>{r.effective_on}</td><td>{days(r.units)}</td></tr>)}</tbody></table></div> : <Empty title="No earning rules" description="Templates without a rule earn no compensation leave." />}
-    </>}</div>
-    {setup && <SetupDialog timezone={timezone} onClose={() => setSetup(false)} onSaved={() => { setSetup(false); resource.refresh(); setSuccess('Automatic earning activated. Historical credits are recorded.'); onSaved() }} />}
-    <div className="dialog-footer"><Button variant="secondary" disabled={action.busy || setup} onClick={onClose}>Done</Button></div>
-    </div></Modal>
+      {resource.data.rules.length ? <div className="table-wrap"><table><thead><tr><th>Template</th><th>Effective from</th><th>Days per duty</th><th>Actions</th></tr></thead><tbody>{resource.data.rules.map(r => <tr key={r.id}><td>{r.template_name}{r.archived_at != null && ' (archived)'}</td><td>{r.effective_on}</td><td>{days(r.units)}</td><td><div className="heading-actions"><Button size="small" variant="secondary" disabled={action.busy} aria-label={'Edit rule ' + r.template_name + ' from ' + r.effective_on} onClick={() => edit(r)}>Edit</Button><Button size="small" variant="danger" disabled={action.busy} aria-label={'Delete rule ' + r.template_name + ' from ' + r.effective_on} onClick={() => requestPreview({ action: 'delete', ruleId: r.id })}>Delete</Button></div></td></tr>)}</tbody></table></div> : <Empty title="No earning rules" description="Templates without a rule earn no compensation leave." />}
+    </>}
+    {preview && <RuleChangeDialog preview={preview} onClose={() => setPreview(null)} onSaved={saved} />}
+    {setup && <SetupDialog initialFrom={earliestRule} timezone={timezone} onClose={() => setSetup(false)} onSaved={() => { setSetup(false); resource.refresh(); setSuccess('Automatic earning activated. Historical credits are recorded.'); onSaved() }} />}
+    <div className="dialog-footer"><Button variant="secondary" disabled={action.busy || setup || Boolean(preview)} onClick={onClose}>Done</Button></div>
+  </div></Modal>
 }
 
 function ApplyDialog({ timezone, onClose, onSaved }) {
