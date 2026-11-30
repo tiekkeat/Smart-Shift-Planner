@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { DateTime } from 'luxon'
 import { api, dateLabel } from './lib.js'
 import { Button, Empty, Field, Loading, Modal, Status, useAction, useResource } from './ui.jsx'
@@ -38,14 +38,16 @@ export function CompensationPage({ session }) {
   const resource = useResource(signal => api('/leave/balances', { signal }))
   const [selected, setSelected] = useState(null)
   const [adjust, setAdjust] = useState(null)
+  const [configuring, setConfiguring] = useState(false)
+  const configureButton = useRef(null)
   const [revision, setRevision] = useState(0)
   const staff = ['admin', 'manager'].includes(session.user.role)
   const people = resource.data?.people || []
   const person = people.find(p => p.id === selected) || people[0]
   return <>
-    <div className="page-heading"><div><h1>Compensation leave</h1><p>Days earned, reserved, taken, and available. Unused leave does not expire.</p></div>{session.user.role === 'admin' && <Button asChild variant="secondary"><a href="#settings">Configure earning rules</a></Button>}</div>
+    <div className="page-heading"><div><h1>Compensation leave</h1><p>Days earned, reserved, taken, and available. Unused leave does not expire.</p></div>{session.user.role === 'admin' && <Button ref={configureButton} variant="secondary" onClick={() => setConfiguring(true)}>Configure earning rules</Button>}</div>
     <Status error={resource.error} />
-    {resource.data && !resource.data.enabled && <Status success="Automatic earning is not activated. An admin must configure template rates and review the historical setup in App settings. Manual credits and leave applications are available." />}
+    {resource.data && !resource.data.enabled && <Status success="Automatic earning is not activated. An admin must configure template rates and review the historical setup using Configure earning rules. Manual credits and leave applications are available." />}
     {resource.loading ? <Loading /> : people.length ? <>
       {person && <div className="report-stats leave-stats">{[['Balance', person.balance], ['Reserved', person.reserved], ['Available', person.available], ['Projected', person.projected]].map(([label, value]) => <div className="panel report-stat" key={label}><span>{person.name} · {label}</span><strong>{days(value)} days</strong></div>)}</div>}
       <section className="panel"><div className="panel-toolbar"><h2>{staff ? 'Engineer balances' : 'My balance'}</h2><Button asChild variant="secondary"><a href="#leave">Leave applications</a></Button></div>
@@ -54,6 +56,7 @@ export function CompensationPage({ session }) {
       </section>
       {person && <History key={person.id + ':' + revision} person={person} timezone={session.timezone} />}
     </> : <Empty title="No engineers" />}
+    {configuring && session.user.role === 'admin' && <LeaveSettings timezone={session.timezone} onCloseAutoFocus={event => { event.preventDefault(); configureButton.current?.focus() }} onClose={() => setConfiguring(false)} onSaved={() => { resource.refresh(); setRevision(n => n + 1) }} />}
     {adjust && <AdjustmentDialog person={adjust} admin={session.user.role === 'admin'} onClose={() => setAdjust(null)} onSaved={() => { setAdjust(null); resource.refresh(); setRevision(n => n + 1) }} />}
   </>
 }
@@ -88,13 +91,13 @@ function SetupDialog({ timezone, onClose, onSaved }) {
   </Modal>
 }
 
-export function LeaveSettings({ timezone }) {
+function LeaveSettings({ timezone, onClose, onSaved, onCloseAutoFocus }) {
   const resource = useResource(signal => api('/leave/settings', { signal }))
   const [setup, setSetup] = useState(false)
   const [success, setSuccess] = useState('')
-  const action = useAction(() => { resource.refresh(); setSuccess('Earning rule saved.') })
+  const action = useAction(() => { resource.refresh(); setSuccess('Earning rule saved.'); onSaved() })
   const enabled = Boolean(resource.data?.config)
-  return <section className="panel schedule-settings"><div className="panel-toolbar"><div><h2>Compensation leave settings</h2><p className="settings-help">Set days earned for each completed duty template. Weekend duty can earn 1 day; Public holiday duty can earn 2 days.</p></div>{resource.data && !enabled && <Button onClick={() => setSetup(true)}>Set up automatic earning</Button>}</div>
+  return <Modal onCloseAutoFocus={onCloseAutoFocus} title="Compensation leave settings" description="Configure days earned per shift template and review historical credits before activation." onClose={() => { if (!action.busy && !setup) onClose() }}><div className="form-stack"><div><p className="settings-help">Set days earned for each completed duty template. Weekend duty can earn 1 day; Public holiday duty can earn 2 days.</p>{resource.data && !enabled && <Button onClick={() => setSetup(true)}>Set up automatic earning</Button>}</div>
     <div className="leave-settings-body"><Status error={resource.error || action.error} success={success} />{resource.loading ? <Loading /> : resource.data && <>
       <p>{enabled ? 'Automatic earning is active from ' + resource.data.config.starts_on + '. New rates must start on a future date.' : 'Automatic earning is disabled until historical credits are reviewed and confirmed.'} Unused leave does not expire. Unclassified duties earn no credit; review them in <a href="#reports">Duty hours</a>.</p>
       <form className="form-stack" onSubmit={event => { event.preventDefault(); const f = new FormData(event.currentTarget); action.run(() => api('/leave/rules', { method: 'POST', body: { templateId: f.get('template'), effectiveOn: f.get('effective'), units: Number(f.get('days')) * 2 } })) }}>
@@ -103,8 +106,9 @@ export function LeaveSettings({ timezone }) {
       </form>
       {resource.data.rules.length ? <div className="table-wrap"><table><thead><tr><th>Template</th><th>Effective from</th><th>Days per duty</th></tr></thead><tbody>{resource.data.rules.map(r => <tr key={r.id}><td>{r.template_name}{r.archived_at != null && ' (archived)'}</td><td>{r.effective_on}</td><td>{days(r.units)}</td></tr>)}</tbody></table></div> : <Empty title="No earning rules" description="Templates without a rule earn no compensation leave." />}
     </>}</div>
-    {setup && <SetupDialog timezone={timezone} onClose={() => setSetup(false)} onSaved={() => { setSetup(false); resource.refresh(); setSuccess('Automatic earning activated. Historical credits are recorded.') }} />}
-  </section>
+    {setup && <SetupDialog timezone={timezone} onClose={() => setSetup(false)} onSaved={() => { setSetup(false); resource.refresh(); setSuccess('Automatic earning activated. Historical credits are recorded.'); onSaved() }} />}
+    <div className="dialog-footer"><Button variant="secondary" disabled={action.busy || setup} onClick={onClose}>Done</Button></div>
+    </div></Modal>
 }
 
 function ApplyDialog({ timezone, onClose, onSaved }) {

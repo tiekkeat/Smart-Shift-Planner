@@ -4,7 +4,7 @@ Compensation leave is earned from the **saved shift template**, not the duty nam
 
 ## Initial admin setup
 
-1. In **App settings → Compensation leave settings**, add a rate for each qualifying template. For example, Weekend duty = 1 day and Public holiday duty = 2 days. Add a Public holiday template in Shift time templates if needed. Templates without a rate earn zero. Rates must be effective on or before the duties being credited.
+1. In **Compensation leave → Configure earning rules**, add a rate for each qualifying template. For example, Weekend duty = 1 day and Public holiday duty = 2 days. Add a Public holiday template in Shift time templates if needed. Templates without a rate earn zero. Rates must be effective on or before the duties being credited.
 2. Select **Set up automatic earning**, choose a historical earning start date, and enter days already taken by each engineer since that date. Existing manual credits remain part of the balance; avoid entering the same entitlement twice.
 3. Preview every completed duty and engineer total. Unclassified duties earn zero; classify them through Duty hours first if appropriate. Review all values and confirm activation.
 

@@ -479,7 +479,7 @@ td small { color: var(--muted); font-size: 11px; }
 }
 
 .leave-stats { grid-template-columns: repeat(4,minmax(0,1fr)); }
-.leave-settings-body { padding: 0 16px 16px; display: grid; gap: 16px; }
+.leave-settings-body { padding: 0; display: grid; gap: 16px; }
 .leave-date-list { max-height: 34dvh; overflow: auto; display: grid; gap: 8px; }
 .leave-date-list p, .leave-preview p { font-size: 13px; overflow-wrap: anywhere; }
 .leave-preview { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }

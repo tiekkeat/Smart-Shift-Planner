@@ -37,11 +37,11 @@ export function Loading() {
   return <div role="status" className="loading"><LoaderCircle size={20} className="animate-spin" /> Loading…</div>
 }
 
-export function Modal({ title, description, onClose, children }) {
+export function Modal({ title, description, onClose, onCloseAutoFocus, children }) {
   return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay" />
-      <Dialog.Content className="dialog-content">
+      <Dialog.Content className="dialog-content" onCloseAutoFocus={onCloseAutoFocus}>
         <div className="dialog-heading">
           <Dialog.Title>{title}</Dialog.Title>
           <Dialog.Description>{description}</Dialog.Description>
