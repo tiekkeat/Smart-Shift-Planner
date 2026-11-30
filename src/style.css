@@ -142,6 +142,20 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .color-orange { --tone-bg: #faeddb; --tone-text: #875016; --tone-line: #c77d35; }
 .color-pink { --tone-bg: #fce7ef; --tone-text: #963b63; --tone-line: #d2699c; }
 .color-cyan { --tone-bg: #dff4f6; --tone-text: #236574; --tone-line: #4a9bb0; }
+.color-red { --tone-bg: #fee2e2; --tone-text: #991b1b; --tone-line: #dc2626; }
+.color-rose { --tone-bg: #ffe4e6; --tone-text: #9f1239; --tone-line: #f43f5e; }
+.color-amber { --tone-bg: #fef3c7; --tone-text: #92400e; --tone-line: #d99b10; }
+.color-yellow { --tone-bg: #fef9c3; --tone-text: #854d0e; --tone-line: #bca512; }
+.color-lime { --tone-bg: #ecfccb; --tone-text: #3f6212; --tone-line: #84a820; }
+.color-emerald { --tone-bg: #d1fae5; --tone-text: #065f46; --tone-line: #10b981; }
+.color-teal { --tone-bg: #ccfbf1; --tone-text: #115e59; --tone-line: #0d9488; }
+.color-sky { --tone-bg: #e0f2fe; --tone-text: #075985; --tone-line: #0ea5e9; }
+.color-indigo { --tone-bg: #e0e7ff; --tone-text: #3730a3; --tone-line: #6366f1; }
+.color-violet { --tone-bg: #ede9fe; --tone-text: #5b21b6; --tone-line: #7c3aed; }
+.color-fuchsia { --tone-bg: #fae8ff; --tone-text: #86198f; --tone-line: #c026d3; }
+.color-brown { --tone-bg: #efe5dc; --tone-text: #65412c; --tone-line: #9a6b46; }
+.color-slate { --tone-bg: #e2e8f0; --tone-text: #334155; --tone-line: #64748b; }
+.color-charcoal { --tone-bg: #e4e4e7; --tone-text: #27272a; --tone-line: #52525b; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--tone-bg); color: var(--tone-text); font-size: 11px; font-weight: 750; flex: 0 0 auto; }
 .avatar-small { width: 28px; height: 28px; font-size: 10px; }
 .table-wrap { position: relative; overflow-x: auto; }

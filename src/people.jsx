@@ -1,11 +1,12 @@
 import {TeamPicker,TeamManager} from './teams.jsx'
 import { useState,useEffect } from 'react'
 import { Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react'
-import { api, teamColors } from './lib.js'
+import { api, teamColors, colorOptions } from './lib.js'
 import { Avatar, Button, Empty, Field, Modal, Status, useAction } from './ui.jsx'
 
 function PersonDialog({ person, admin, userId, onClose, onSaved, teams }) {
   const action = useAction(onSaved)
+  const [engineerColor, setEngineerColor] = useState(person?.color || '')
   const [role, setRole] = useState(person?.role || 'engineer')
   const [teamIds,setTeamIds]=useState(person?.teamIds||[])
   const self = person?.id === userId
@@ -32,9 +33,9 @@ function PersonDialog({ person, admin, userId, onClose, onSaved, teams }) {
       {admin && <Field label="Role"><select value={role} onChange={(event) => setRole(event.target.value)} disabled={self}>
         <option value="engineer">Engineer</option><option value="viewer">Viewer (read-only timetable)</option><option value="manager">Manager</option><option value="admin">Admin</option>
       </select></Field>}
-      {admin && role === 'engineer' && <Field label="Engineer color" hint="Used automatically by shifts unless a shift has its own color."><select name="color" defaultValue={person?.color || ''}>
-        <option value="">Automatic</option>{teamColors.map((color) => <option value={color} key={color}>{color}</option>)}
-      </select></Field>}
+      {admin && role === 'engineer' && <Field label="Engineer color" hint="Used automatically by shifts unless a shift has its own color."><select aria-label="Engineer color" name="color" value={engineerColor} onChange={event => setEngineerColor(event.target.value)}>
+        <option value="">Automatic</option>{colorOptions.map((color) => <option value={color} key={color}>{color[0].toUpperCase() + color.slice(1)}</option>)}
+      </select>{engineerColor && <span className={'color-preview color-' + engineerColor}>Engineer color preview</span>}</Field>}
       <TeamPicker teams={teams} value={teamIds} onChange={setTeamIds}/>
       <Field label={person ? 'New password' : 'Initial password'} name="password" type="password" minLength={12}
         maxLength={128} required={!person} autoComplete="new-password"

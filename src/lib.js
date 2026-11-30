@@ -37,7 +37,7 @@ export const timeLabel = (value, zone) => local(value, zone).toFormat('h:mm a')
 export const dateLabel = (value, zone) => local(value, zone).toFormat('dd LLL yyyy, h:mm a')
 export const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase()
 export const rangeQuery = (start, end) => '?' + new URLSearchParams({ from: start, to: end })
-export const teamColors = ['blue', 'purple', 'green', 'orange', 'pink', 'cyan']
+export { defaultColors as teamColors, colorNames as colorOptions } from '../shared/colors.js'
 
 export function shiftTime(start, end, zone) {
   const first = local(start, zone)

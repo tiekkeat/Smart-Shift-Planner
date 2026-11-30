@@ -4,6 +4,7 @@ COPY package*.json ./
 RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 
 FROM deps AS frontend
+COPY shared ./shared
 COPY index.html vite.config.js ./
 COPY src ./src
 RUN npm run build
@@ -17,6 +18,7 @@ WORKDIR /app
 COPY --from=api-deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json ./
 COPY --chown=node:node server ./server
+COPY --chown=node:node shared ./shared
 USER node
 EXPOSE 3000
 CMD ["node", "server/index.js"]

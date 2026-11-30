@@ -1,7 +1,7 @@
 import { ShiftTypeField } from './shift-type.jsx'
 import { useState } from 'react'
 import { DateTime } from 'luxon'
-import { api, dateLabel, local, teamColors } from './lib.js'
+import { api, dateLabel, local, colorOptions } from './lib.js'
 import { Button, Field, Modal, Status, useAction } from './ui.jsx'
 const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 export function groupRule(shift,timezone) {
@@ -54,7 +54,7 @@ export function GroupDialog({dialog,session,people,templates,onClose,onSaved,onO
       <ShiftTypeField templates={templates.filter(template => template.endDayOffset <= 1)} templateId={rule.templateId} currentName={occurrences.find(item => item.templateId === rule.templateId)?.templateName} onChange={template => setRule({ ...rule, templateId: template?.id || null, ...(template && { startTime: template.startTime, endTime: template.endTime, endDayOffset: template.endDayOffset }) })} />
       <div className="form-grid"><Field label="Starts at"><input required type="time" value={rule.startTime} onChange={e=>setRule({...rule,startTime:e.target.value})}/></Field><Field label="Ends at"><input required type="time" value={rule.endTime} onChange={e=>setRule({...rule,endTime:e.target.value})}/></Field></div>
       <Field label="End day"><select value={rule.endDayOffset} onChange={e=>setRule({...rule,endDayOffset:Number(e.target.value)})}><option value={0}>Same day</option><option value={1}>Next day</option></select></Field>
-      <Field label="Shift color"><select value={rule.color||''} onChange={e=>setRule({...rule,color:e.target.value||null})}><option value="">Automatic (engineer color)</option>{teamColors.map(c=><option key={c} value={c}>{c}</option>)}</select></Field>
+      <Field label="Shift color"><select value={rule.color||''} onChange={e=>setRule({...rule,color:e.target.value||null})}><option value="">Automatic (engineer color)</option>{colorOptions.map(c=><option key={c} value={c}>{c}</option>)}</select></Field>
       <Field label="Note"><textarea maxLength={400} value={rule.note||''} onChange={e=>setRule({...rule,note:e.target.value})}/></Field>
       <div className="compare-card"><strong>{items.length} occurrences · {hours.toLocaleString()} pattern hours</strong><small>Individual exceptions are preserved and may change the final total.</small>{items.map(item=><span key={item.date}>{dateLabel(item.start,rule.timezone)} → {dateLabel(item.end,rule.timezone)}</span>)}</div>
       {exceptions.length>0&&<div className="inline-note">{exceptions.length} individually changed/cancelled nights will be preserved. {removed.length>0&&removed.length+' fall outside the selected pattern.'}</div>}

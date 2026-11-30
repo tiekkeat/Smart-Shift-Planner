@@ -49,7 +49,7 @@ Admins can use the trash action beside a team member to **Delete account**, with
 
 Admins can open **App settings** to change the app/browser title, header name, subtitle, PNG logo, and PNG favicon. PNG uploads support up to 256 KB and 2048 × 2048 pixels each. Branding is stored in MySQL and included in database backups.
 
-In **Team directory → Edit account**, admins can choose an **Engineer color**. Shifts set to **Automatic (engineer color)** inherit this default. A shift's explicitly chosen color takes precedence. Managers and engineers cannot change engineer color defaults.
+In **Team directory → Edit account**, admins can choose an **Engineer color** from 20 options, with a live preview. Shifts set to **Automatic (engineer color)** inherit this default. A shift's explicitly chosen color takes precedence. Managers and engineers cannot change engineer color defaults.
 
 ## Repeated duty groups
 

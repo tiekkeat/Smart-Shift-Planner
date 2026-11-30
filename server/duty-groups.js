@@ -1,3 +1,4 @@
+import { colorNames } from '../shared/colors.js'
 import { DateTime } from 'luxon'
 import { z } from 'zod'
 import { httpError, rosterTimeZone } from './domain.js'
@@ -10,7 +11,7 @@ export const dutyGroupSchema = z.object({
   startTime: clock, endTime: clock, endDayOffset: z.number().int().min(0).max(1),
   timezone: z.string().default(rosterTimeZone),
   note: z.string().trim().max(400).default(''),
-  color: z.enum(['blue','purple','green','orange','pink','cyan']).nullable().default(null),
+  color: z.enum(colorNames).nullable().default(null),
 })
 
 // These intervals, rather than the outer group span, define real duty coverage.

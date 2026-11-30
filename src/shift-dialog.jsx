@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Moon } from 'lucide-react'
-import { api, applyShiftTemplate, dateField, dateLabel, fromField, local, teamColors } from './lib.js'
+import { api, applyShiftTemplate, dateField, dateLabel, fromField, local, teamColors, colorOptions } from './lib.js'
 import { ShiftTypeField } from './shift-type.jsx'
 import { NewChangeRequest } from './change-request.jsx'
 import { Avatar, Button, Field, Modal, Status, useAction } from './ui.jsx'
@@ -79,7 +79,7 @@ function DutyShiftDialog({ session, people, dialog, onClose, onSaved, templates 
       {end.slice(0, 10) > start.slice(0, 10) && <div className="inline-note"><Moon size={15} /> This shift ends on a later date.</div>}
       <Field label="Shift color"><select value={color} onChange={(event) => setColor(event.target.value)}>
         <option value="">Automatic (engineer color)</option>
-        {teamColors.map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}
+        {colorOptions.map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}
       </select><span className={'color-preview color-' + (color || people.find((person) => person.id === engineerId)?.color || teamColors[Math.max(0, people.findIndex((person) => person.id === engineerId)) % teamColors.length])}>Duty shift preview</span></Field>
       <Field label="Note"><textarea name="note" rows={3} maxLength={400} defaultValue={shift.note || ''} /></Field>
       {overlap && <div className="confirm-box" role="alert"><strong>Overlapping duty</strong><p>{overlap} Review the dates above, then confirm to save both assignments.</p></div>}

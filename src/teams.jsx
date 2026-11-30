@@ -1,6 +1,6 @@
 import {ArrowLeft,Check,Plus,Pencil,Trash2,UsersRound} from 'lucide-react'
 import {useState} from 'react'
-import {api,teamColors} from './lib.js'
+import {api,colorOptions} from './lib.js'
 import {Button,Field,Modal,Status,useAction} from './ui.jsx'
 export function TeamPicker({teams,value,onChange}){return <fieldset className="scope-list"><legend>Teams</legend>{teams.map(t=><label className="checkbox" key={t.id}><input type="checkbox" checked={value.includes(t.id)} onChange={e=>onChange(e.target.checked?[...value,t.id]:value.filter(id=>id!==t.id))}/><span className={'engineer-color color-'+t.color}>{t.name}</span></label>)}{!teams.length&&<small>No teams configured.</small>}</fieldset>}
 const colorName = value => value[0].toUpperCase() + value.slice(1)
@@ -10,7 +10,7 @@ function TeamForm({team,onCancel,onSaved,onBusy}) {
   const action=useAction(onSaved)
   return <form className="form-stack team-editor" onSubmit={async event=>{event.preventDefault();onBusy(true);try{await action.run(()=>api('/teams'+(team?'/'+team.id:''),{method:team?'PUT':'POST',body:draft}))}finally{onBusy(false)}}}>
     <Field label="Team name"><input autoFocus required maxLength={80} placeholder="e.g. Cloud team" value={draft.name} onChange={event=>setDraft({...draft,name:event.target.value})}/></Field>
-    <fieldset className="team-palette"><legend>Label color</legend><div className="team-palette-options">{teamColors.map(color=><label key={color} className={'team-color-option color-'+color} title={colorName(color)}>
+    <fieldset className="team-palette"><legend>Label color</legend><div className="team-palette-options">{colorOptions.map(color=><label key={color} className={'team-color-option color-'+color} title={colorName(color)}>
       <input type="radio" name="team-color" value={color} aria-label={colorName(color)} checked={draft.color===color} onChange={()=>setDraft({...draft,color})}/>
       <span className="team-color-circle">{draft.color===color&&<Check size={17}/>}</span><span>{colorName(color)}</span>
     </label>)}</div></fieldset>

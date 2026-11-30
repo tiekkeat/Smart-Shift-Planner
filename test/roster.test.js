@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import Fastify from 'fastify'
 import assert from 'node:assert/strict'
+import { person as personSchema, parse } from '../server/validation.js'
 
 const database = new DatabaseSync(':memory:')
 // Exercise the actual roster queries and transactions with a disposable SQLite database.
@@ -153,11 +154,11 @@ test('one primary assignment, exact handoff, approval, rollback, reporting and d
   const [afterReview] = await query('SELECT color, version FROM shifts WHERE id = ?', [allowed.id])
   assert.equal(afterReview.color, 'green')
   await cancelShift(admin, allowed.id, afterReview.version)
-  const account = { name: 'Aisha', email: 'aisha@example.com', phone: '+60123456789', dingtalkId: '', role: 'engineer', active: true, password: '', color: 'purple' }
-  await savePerson(admin, account, aisha.id)
-  assert.equal((await listPeople(admin)).find((person) => person.id === aisha.id).color, 'purple')
+  const account = { name: 'Aisha', email: 'aisha@example.com', phone: '+60123456789', dingtalkId: '', role: 'engineer', active: true, password: '', color: 'teal' }
+  await savePerson(admin, parse(personSchema, account), aisha.id)
+  assert.equal((await listPeople(admin)).find((person) => person.id === aisha.id).color, 'teal')
   await savePerson({ id: admin.id, role: 'manager' }, { ...account, color: 'green' }, aisha.id)
-  assert.equal((await listPeople(aisha)).find((person) => person.id === aisha.id).color, 'purple')
+  assert.equal((await listPeople(aisha)).find((person) => person.id === aisha.id).color, 'teal')
   const app = Fastify()
   registerIntegrations(app, (action) => (request, reply) => action(admin, request, reply))
   const issued = await app.inject({method:'POST',url:'/api/app/tokens',payload:{name:'Delete test',scopes:['on_call:read'],expiresInDays:1}})
