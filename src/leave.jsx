@@ -43,16 +43,25 @@ export function CompensationPage({ session }) {
   const [revision, setRevision] = useState(0)
   const staff = ['admin', 'manager'].includes(session.user.role)
   const people = resource.data?.people || []
-  const person = people.find(p => p.id === selected) || people[0]
+  const person = people.find(p => p.id === selected) || (!staff ? people[0] : null)
+  const summary = staff ? people.reduce((sum, p) => ({ balance: sum.balance + p.balance, reserved: sum.reserved + p.reserved, available: sum.available + p.available, projected: sum.projected + p.projected }), { balance: 0, reserved: 0, available: 0, projected: 0 }) : person
   return <>
-    <div className="page-heading"><div><h1>Compensation leave</h1><p>Days earned, reserved, taken, and available. Unused leave does not expire.</p></div>{session.user.role === 'admin' && <Button ref={configureButton} variant="secondary" onClick={() => setConfiguring(true)}>Configure earning rules</Button>}</div>
+    <div className="page-heading"><div><h1>Compensation leave</h1><p>Track earned leave, pending applications, and available days. Unused leave does not expire.</p></div>{session.user.role === 'admin' && <Button ref={configureButton} variant="secondary" onClick={() => setConfiguring(true)}>Configure earning rules</Button>}</div>
     <Status error={resource.error} />
     {resource.data && !resource.data.enabled && <Status success="Automatic earning is not activated. An admin must configure template rates and review the historical setup using Configure earning rules. Manual credits and leave applications are available." />}
     {resource.loading ? <Loading /> : people.length ? <>
-      {person && <div className="report-stats leave-stats">{[['Balance', person.balance], ['Reserved', person.reserved], ['Available', person.available], ['Projected', person.projected]].map(([label, value]) => <div className="panel report-stat" key={label}><span>{person.name} · {label}</span><strong>{days(value)} days</strong></div>)}</div>}
+      {summary && <section aria-label={staff ? 'All engineers leave summary' : 'My leave summary'}>
+        <div className="leave-summary-heading"><h2>{staff ? 'All engineers' : 'My leave summary'}</h2><p>{staff ? 'Totals across all engineers. Each engineer uses their own available leave.' : 'Your compensation leave in days.'}</p></div>
+        <div className="report-stats leave-stats">{[
+          ['Leave balance', summary.balance, 'Earned and credited days, minus approved leave.'],
+          ['Pending approval', summary.reserved, 'Days held for pending leave applications.'],
+          ['Available to apply', summary.available, 'Leave balance minus pending applications.'],
+          ['Expected from duties', summary.projected, 'Credit expected after scheduled duties finish.'],
+        ].map(([label, value, help]) => <div className="panel report-stat" key={label}><span>{label}</span><strong>{days(value)} {Math.abs(Number(value)) === 2 ? 'day' : 'days'}</strong><small>{help}</small></div>)}</div>
+      </section>}
       <section className="panel"><div className="panel-toolbar"><h2>{staff ? 'Engineer balances' : 'My balance'}</h2><Button asChild variant="secondary"><a href="#leave">Leave applications</a></Button></div>
-        <p className="report-help">Available = balance − pending reservations. Projected days become available after qualifying duties finish.</p>
-        <div className="table-wrap"><table><thead><tr><th>Engineer</th><th>Balance</th><th>Reserved</th><th>Available</th><th>Projected</th><th>Actions</th></tr></thead><tbody>{people.map(p => <tr key={p.id}><td>{p.name}{(!p.active || p.deleted_at) && <small className="block">Inactive / historical</small>}</td><td>{days(p.balance)}</td><td>{days(p.reserved)}</td><td>{days(p.available)}</td><td>{days(p.projected)}</td><td><div className="heading-actions"><Button size="small" variant="secondary" onClick={() => setSelected(p.id)}>History</Button>{staff && Boolean(p.active) && !p.deleted_at && <Button size="small" onClick={() => setAdjust(p)}>Add / adjust</Button>}</div></td></tr>)}</tbody></table></div>
+        <p className="report-help">All amounts are days. Available to apply = leave balance − days pending approval. Expected credit is available only after qualifying duties finish.</p>
+        <div className="table-wrap"><table><thead><tr><th>Engineer</th><th>Leave balance</th><th>Pending approval</th><th>Available</th><th>Expected</th><th>Actions</th></tr></thead><tbody>{people.map(p => <tr key={p.id}><td>{p.name}{(!p.active || p.deleted_at) && <small className="block">Inactive / historical</small>}</td><td>{days(p.balance)}</td><td>{days(p.reserved)}</td><td>{days(p.available)}</td><td>{days(p.projected)}</td><td><div className="heading-actions"><Button size="small" variant="secondary" onClick={() => setSelected(p.id)}>History</Button>{staff && Boolean(p.active) && !p.deleted_at && <Button size="small" onClick={() => setAdjust(p)}>Add / adjust</Button>}</div></td></tr>)}</tbody></table></div>
       </section>
       {person && <History key={person.id + ':' + revision} person={person} timezone={session.timezone} />}
     </> : <Empty title="No engineers" />}

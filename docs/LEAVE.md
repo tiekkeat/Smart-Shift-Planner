@@ -26,7 +26,7 @@ An uncancelled duty earns its configured credit after its end time. Repeated gro
 
 Cancelling, moving, reassigning, restoring, or reclassifying a credited duty reverses its previous credit and applies its current entitlement. Every reversal remains in history. If already-spent credit is reversed, Available may become negative; new spending is blocked until corrected. This assumes a completed assignment was worked; no attendance integration is included.
 
-**Compensation leave** shows Balance, Reserved, Available, Projected, and transaction history. Available = Balance − Reserved. Managers/admins can add credit with a reason. Only admins can enter negative corrections. Engineers see their own balances and requests; viewers cannot access these modules. Team membership does not restrict staff access.
+**Compensation leave** shows Leave balance, Pending approval, Available to apply, Expected from duties, and transaction history. Available to apply = Leave balance − Pending approval. Admin/manager summary cards total all engineers; engineer cards show only their own leave. Use History on an engineer’s row to view that person’s transactions. Managers/admins can add credit with a reason. Only admins can enter negative corrections. Engineers see their own balances and requests; viewers cannot access these modules. Team membership does not restrict staff access.
 
 ## Applying and approving
 

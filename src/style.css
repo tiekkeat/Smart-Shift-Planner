@@ -489,3 +489,7 @@ td small { color: var(--muted); font-size: 11px; }
   .leave-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .leave-stats .report-stat strong { font-size: 20px; }
 }
+
+.leave-summary-heading { margin-bottom: 12px; }
+.leave-summary-heading h2 { font-size: 15px; margin: 0 0 4px; }
+.leave-summary-heading p, .leave-stats .report-stat small { color: var(--muted); font-size: 11px; line-height: 1.5; }
